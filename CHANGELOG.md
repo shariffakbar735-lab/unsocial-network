@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Compile and run JavaScript snippets in the desktop Code lab. Set a line breakpoint, inspect variables and step through code without installing a language runtime.
+- Local AI checks the CPU, RAM, model drive, graphics adapter and battery. Choose and download a Qwen Coder model using local Ollama, then ask coding questions or explain a Code lab error. Available RAM and storage guide the recommendation.
+- The desktop checks for updates on launch and every six hours, with a manual check in Settings. Store installations use Microsoft Store and other installations check published GitHub releases.
+
 ## 0.1.4
 
 - Stay connected to multiple rooms at once. Select **Workspace** or **Rooms** to see your joined rooms and switch between them. Each room keeps its own chat, unsent draft, files, and connection status.

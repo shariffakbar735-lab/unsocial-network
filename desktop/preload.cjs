@@ -1,6 +1,20 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const call = (op, arg, room) => ipcRenderer.invoke("command", op, arg, room);
 contextBridge.exposeInMainWorld("network", {
+  hardware: () => call("hardware"),
+  getOllama: () => call("getOllama"),
+  downloadModel: (model) => call("downloadModel", { model }),
+  askModel: (model, prompt, history) =>
+    call("askModel", { model, prompt, history }),
+  cancelAI: () => call("cancelAI"),
+  onAIProgress: (fn) => ipcRenderer.on("ai-progress", (_e, value) => fn(value)),
+  scratchStart: (mode, source, breakpoint) =>
+    call("scratchStart", { mode, source, breakpoint }),
+  scratchControl: (action) => call("scratchControl", action),
+  onScratchStatus: (fn) =>
+    ipcRenderer.on("scratch-status", (_e, value) => fn(value)),
+  checkUpdates: (manual) => call("checkUpdates", manual),
+  openUpdate: () => call("openUpdate"),
   state: () => call("state"),
   startHost: () => call("startHost"),
   stopHost: () => call("stopHost"),

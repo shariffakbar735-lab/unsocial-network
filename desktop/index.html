@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="themes.css" />
     <script defer src="ui.js"></script>
+    <script defer src="workbench-ui.js"></script>
   </head>
   <body>
     <aside class="rail">
@@ -27,6 +28,8 @@
         ><button data-nav="transfers">
           <i>⇅</i> Transfers <small id="job-count"></small></button
         ><button data-nav="activity"><i>›_</i> Activity</button
+        ><button data-nav="code"><i>ƒ</i> Code lab</button
+        ><button data-nav="ai"><i>✧</i> Local AI</button
         ><button data-nav="settings"><i>⚙</i> Settings</button>
       </nav>
       <div class="rail-end">
@@ -40,6 +43,10 @@
           ><em aria-hidden="true">/</em><span id="crumb">Rooms</span></span
         ><time id="clock"></time>
       </header>
+      <div id="update-banner" hidden role="status">
+        <strong id="update-title"></strong>
+        <button class="light" id="open-update">View update</button>
+      </div>
       <section id="rooms" class="view">
         <div id="directory">
           <div class="heading"><h1>Room directory</h1></div>
@@ -156,8 +163,96 @@
           <div id="events"></div>
         </section>
       </section>
+      <section id="code" class="view" hidden>
+        <div class="heading"><h1>JavaScript code lab</h1></div>
+        <section class="panel">
+          <div class="panel-head"><h2>Scratchpad</h2></div>
+          <div class="tool-body">
+            <label for="source">JavaScript snippet</label>
+            <textarea id="source" rows="9" spellcheck="false" maxlength="32768">
+const attendees = ["Ada", "Lin"];
+const count = attendees.length;
+console.log(count);</textarea>
+            <div class="actions tool-actions">
+              <button class="light" id="compile-code">Compile</button>
+              <button class="solid" id="run-code">Run</button>
+              <label
+                >Break on line
+                <input id="break-line" type="number" min="1" value="2"
+              /></label>
+              <button class="light" id="debug-code">Debug</button>
+              <button class="light" id="stop-code" hidden>Stop</button>
+            </div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Console and debugger</h2></div>
+          <div class="tool-body">
+            <span id="code-status" role="status">Ready</span>
+            <pre id="code-output" class="tool-output"></pre>
+            <pre id="code-vars" class="tool-output" hidden></pre>
+            <div class="actions tool-actions">
+              <button class="light" id="step-code" hidden>Step over</button>
+              <button class="light" id="resume-code" hidden>Continue</button>
+              <button class="light" id="explain-code" hidden>
+                Ask local AI about this error
+              </button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <section id="ai" class="view" hidden>
+        <div class="heading"><h1>Local AI</h1></div>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>This computer</h2>
+            <button class="light" id="refresh-hardware">Refresh</button>
+          </div>
+          <div class="tool-body">
+            <dl id="hardware-specs"></dl>
+            <span id="hardware-status" role="status"></span>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Coding assistant</h2></div>
+          <div class="tool-body">
+            <p id="runtime-status" role="status"></p>
+            <button class="light" id="install-runtime" hidden>
+              Get Ollama
+            </button>
+            <label for="model-choice">Local model</label>
+            <select id="model-choice" disabled></select>
+            <span id="model-fit"></span>
+            <button class="light" id="download-model" disabled>
+              Download model
+            </button>
+            <label for="ai-prompt">Your question</label>
+            <div id="ai-history"></div>
+            <textarea
+              id="ai-prompt"
+              maxlength="5000"
+              rows="4"
+              placeholder="Paste an error or ask about your code."
+            ></textarea>
+            <div class="actions">
+              <button class="solid" id="ask-ai" disabled>Ask locally</button>
+              <button class="light" id="cancel-ai" hidden>Cancel</button>
+            </div>
+            <button class="light" id="clear-ai" hidden>Clear conversation</button>
+            <span id="ai-status" role="status"></span>
+            <pre id="ai-output" class="tool-output"></pre>
+          </div>
+        </section>
+      </section>
       <section id="settings" class="view" hidden>
         <div class="heading"><h1>Settings</h1></div>
+        <section class="panel">
+          <div class="panel-head"><h2>App updates</h2></div>
+          <div class="setting">
+            <span id="update-status" role="status">Checking for updates…</span>
+            <button class="light" id="check-updates">Check for updates</button>
+          </div>
+        </section>
         <section class="panel">
           <div class="panel-head"><h2>Appearance</h2></div>
           <label class="setting"

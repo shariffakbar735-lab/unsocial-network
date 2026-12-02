@@ -37,6 +37,12 @@ Downloads go to the Unsocial Network subfolder of Downloads by default. Settings
 
 ## Development
 
+Open **Code lab** to compile a JavaScript snippet, run it and inspect console output. Enter a breakpoint line and select **Debug**, then **Step over** or **Continue**. Snippets run in a separate Chromium renderer. Code lab targets short, self-contained browser JavaScript. Node.js modules and project builds are outside its scope.
+
+Open **Local AI** to inspect available memory, model storage, graphics and battery. Install and start Ollama once, choose **Refresh**, then download a suggested model. The smallest option is about 398 MB. The model runs locally, including on CPU-only systems, and can answer after download while offline. The RAM figures are conservative estimates for a 2,048-token context. The storage check uses the local Ollama models location inferred from the app environment. A separately configured service can store its models on a different drive. In Code lab, **Ask local AI about this error** prepares an editable question containing the error and snippet.
+
+Version 0.1.5 and later check for available updates at launch and every six hours. **Settings → Check for updates** checks on demand. The banner opens the Microsoft Store listing for Store users or the published release for direct installations. Older installations need to receive this version once before they can show the banner.
+
 Use Node.js 24 LTS and the Go version in `server/go.mod`. Run `npm ci`, `npm run build:server` and `npm start` from the project root. Run `npm test` for service and transfer checks and `npm run test:desktop` for desktop integration. Build a portable archive with `npm run package -- win32 x64`, `npm run package -- linux x64`, `npm run package -- darwin arm64` or `npm run package -- darwin x64`. Builds verify the Electron runtime archive against the checksums in the locked Electron package.
 
 The native packaging scripts consume those intermediate builds. On Windows, run `packaging/windows/build.ps1` with Inno Setup 6.3 or newer available. On macOS, build both Mac architectures, then run `bash packaging/macos/build.sh` to create the single PKG. On a Debian-based build machine, run `bash packaging/linux/build.sh` after building Linux x64. Public installers are tested in the desktop release workflow.

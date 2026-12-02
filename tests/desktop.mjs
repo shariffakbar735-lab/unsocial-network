@@ -48,6 +48,34 @@ async function openSavedRoom(w, name) {
 }
 try {
   const h = await launch("host");
+  await h.w.locator("[data-nav=code]").click();
+  await h.w.locator("#compile-code").click();
+  await h.w
+    .locator("#code-status")
+    .getByText("Compiled successfully.")
+    .waitFor();
+  await h.w.locator("#debug-code").click();
+  await h.w.locator("#code-status").getByText("Paused before line 2").waitFor();
+  await h.w.locator("#step-code").click();
+  await h.w.locator("#code-status").getByText("Paused before line 3").waitFor();
+  assert.match(await h.w.locator("#code-vars").innerText(), /count = 2/);
+  await h.w.locator("#resume-code").click();
+  await h.w.locator("#code-status").getByText("Finished.").waitFor();
+  assert.equal((await h.w.locator("#code-output").innerText()).trim(), "2");
+  await h.w.locator("#source").fill("const value = ;");
+  await h.w.locator("#compile-code").click();
+  await h.w.locator("#explain-code").click();
+  await h.w
+    .locator("#hardware-specs")
+    .getByText("Processor", { exact: true })
+    .waitFor();
+  assert.match(await h.w.locator("#ai-prompt").inputValue(), /SyntaxError/);
+  assert.equal(await h.w.locator("#model-choice option").count(), 3);
+  await h.w.locator("[data-nav=code]").click();
+  await h.w.locator("#source").fill("while (true) {}");
+  await h.w.locator("#run-code").click();
+  await h.w.locator("#stop-code").click();
+  await h.w.locator("#code-status").getByText("Stopped.").waitFor();
   let g = await launch("guest");
   await h.w.locator("[data-nav=ethernet]").click();
   await h.w.getByRole("heading", { name: "Wired adapters" }).waitFor();
@@ -62,6 +90,70 @@ try {
       (await window.network.state()).ethernet?.flatMap((p) => p.addresses)[0],
   );
   await h.w.locator("[data-nav=settings]").click();
+  const storeBuild = await h.app.evaluate(({ app, shell }) => {
+    const path = process.getBuiltinModule("node:path");
+    if (
+      app.isPackaged &&
+      process.platform === "win32" &&
+      process.getBuiltinModule("node:fs").existsSync(
+        path.join(path.dirname(process.execPath), "store-updates.exe"),
+      )
+    )
+      return true;
+    const fetchRelease = globalThis.fetch,
+      open = shell.openExternal;
+    const suffix = {
+      win32: "Windows-x64-Setup.exe",
+      linux: "Linux-x64.deb",
+      darwin: "macOS.pkg",
+    }[process.platform];
+    globalThis.fetch = (url, ...args) =>
+      String(url).startsWith(
+        "https://api.github.com/repositories/1469742560/releases",
+      )
+        ? Promise.resolve(
+            Response.json([
+              {
+                tag_name: "v91.2.3",
+                assets: [
+                  {
+                    name: "Unsocial-Network-91.2.3-" + suffix,
+                    state: "uploaded",
+                    size: 100,
+                  },
+                ],
+              },
+            ]),
+          )
+        : fetchRelease(url, ...args);
+    shell.openExternal = async (target) => {
+      globalThis.testReleaseURL = target;
+    };
+    globalThis.restoreUpdateTest = () => {
+      globalThis.fetch = fetchRelease;
+      shell.openExternal = open;
+    };
+    return false;
+  });
+  await h.w.locator("#check-updates").click({ timeout: 50000 });
+  if (storeBuild) {
+    await h.w
+      .locator("#update-status")
+      .getByText(/Microsoft Store/)
+      .waitFor({ timeout: 50000 });
+  } else {
+    await h.w
+      .locator("#update-banner")
+      .getByText(/91\.2\.3/)
+      .waitFor();
+    await h.w.locator("#open-update").click();
+    assert.match(
+      await h.app.evaluate(() => globalThis.testReleaseURL),
+      /\/releases\/tag\/v91\.2\.3$/,
+    );
+    await h.app.evaluate(() => globalThis.restoreUpdateTest());
+    await h.w.locator("#check-updates").click();
+  }
   const themes = await h.w
     .locator("#theme option")
     .evaluateAll((options) => options.map((o) => o.value));

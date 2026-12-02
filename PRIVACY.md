@@ -1,6 +1,6 @@
 # Unsocial Network privacy notice
 
-The other guy publishes Unsocial Network. This notice covers the Windows desktop app, version 0.1.3. Updated November 25, 2026.
+The other guy publishes Unsocial Network. This notice covers the desktop app through version 0.1.5. Updated December 2, 2026.
 
 ## When you join a room
 
@@ -14,6 +14,12 @@ Desktop-hosted rooms expire after 24 hours by default. The host cleans up expire
 
 Your computer stores preferences and downloaded files. The app uses operating-system protected storage for saved memberships, local transfer paths and queue information when available. You choose which files to send, can stop sharing your room website, and can delete downloaded files from your device. Contact the room operator about data held on that host.
 
-## Publisher contact
+## Local development tools and updates
+
+In version 0.1.5, Code lab runs snippets in a separate local renderer. Local AI reads hardware information on your computer and uses Ollama on the local loopback interface. Choosing Download asks Ollama to fetch the selected model from its registry. The app sends your question and excerpts from up to two preceding turns to local Ollama. You can clear the conversation at any time. Choosing to explain a code error fills an editable question before you send it. Room messages, files, hardware readings and questions are not sent to the publisher.
+
+The update check contacts Microsoft Store for Store installations and the public GitHub releases API for direct installations. The service receives the network information needed to answer the request, including your IP address.
+
+## Publisher contact and support
 
 The desktop app has no built-in advertising or usage analytics. For questions about this notice, contact the publisher through the [Unsocial Network support page](https://github.com/tech-decode-daily/unsocial-network/issues). Support issues are public. Keep room invitations, private messages, files and other personal information out of public issues.

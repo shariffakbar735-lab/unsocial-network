@@ -91,8 +91,11 @@ function nav(p) {
     ethernet: "Ethernet",
     transfers: "Transfers",
     activity: "Activity",
+    code: "Code lab",
+    ai: "Local AI",
     settings: "Settings",
   }[p];
+  if (p === "ai") window.dispatchEvent(new Event("inspect-hardware"));
 }
 async function showDirectory() {
   await api.directory();

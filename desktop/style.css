@@ -14,6 +14,71 @@
 * {
   box-sizing: border-box;
 }
+.tool-body {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.tool-body > button {
+  justify-self: start;
+}
+.tool-body label,
+#hardware-specs dt {
+  font-weight: 650;
+}
+.tool-body p,
+.tool-output,
+#hardware-specs,
+#hardware-specs dd {
+  margin: 0;
+}
+.tool-body textarea,
+.tool-body select,
+#break-line {
+  padding: 9px;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--line);
+}
+.tool-body textarea {
+  width: 100%;
+  resize: vertical;
+}
+#source,
+.tool-output {
+  font-family: var(--mono);
+  line-height: 1.5;
+}
+.tool-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.tool-output:empty {
+  display: none;
+}
+#hardware-specs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 18px;
+}
+.tool-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+#break-line {
+  width: 5em;
+}
+#update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--white);
+  border-bottom: 2px solid var(--blue);
+  padding: 10px 24px;
+}
 body {
   margin: 0;
   display: flex;

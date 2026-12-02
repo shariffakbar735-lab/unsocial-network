@@ -32,6 +32,10 @@ $output = Join-Path $dist "Unsocial-Network-$version-Windows-x64-$label.msix"
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     Expand-Archive -LiteralPath $archive -DestinationPath $stage
+    $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+    $metadata = Join-Path $env:WINDIR 'System32\WinMetadata'
+    & "$framework\csc.exe" /nologo /target:exe /platform:x64 "/out:$stage\Unsocial Network\store-updates.exe" "/r:$metadata\Windows.Services.winmd" "/r:$metadata\Windows.ApplicationModel.winmd" "/r:$metadata\Windows.Foundation.winmd" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Collections.dll" "$PSScriptRoot\CheckUpdates.cs"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Microsoft Store update checker.' }
     Copy-Item -LiteralPath "$PSScriptRoot/Assets" -Destination $stage -Recurse
     $manifest.Save((Join-Path $stage 'AppxManifest.xml'))
     & $makeAppx pack /d $stage /p "$stage.msix" /o

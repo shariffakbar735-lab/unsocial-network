@@ -1,6 +1,6 @@
 {
   "name": "unsocial-network",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Private desktop rooms for file exchange and chat",
   "private": true,
   "main": "desktop/main.cjs",

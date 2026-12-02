@@ -25,6 +25,9 @@ const {
 const { Transfers, publicJob } = require("./transfers.cjs");
 const { ethernet } = require("./ethernet.cjs");
 const { openSite } = require("./site-viewer.cjs");
+const { createAI } = require("./local-ai.cjs");
+const { createScratchpad } = require("./scratchpad.cjs");
+const { createUpdates } = require("./updates.cjs");
 app.setName("Unsocial Network");
 if (process.env.UNSOCIAL_PROFILE)
   app.setPath("userData", path.resolve(process.env.UNSOCIAL_PROFILE));
@@ -53,6 +56,17 @@ function start() {
     shut = false,
     switching = false;
   let secure = false;
+  function emitTool(event, value) {
+    if (win && !win.isDestroyed() && !quitting)
+      win.webContents.send(event, value);
+  }
+  const ai = createAI(app, (value) => emitTool("ai-progress", value));
+  const scratchpad = createScratchpad((value) =>
+    emitTool("scratch-status", value),
+  );
+  const updates = createUpdates(app, shell, () =>
+    win.getNativeWindowHandle().readBigUInt64LE().toString(),
+  );
   const activity = [],
     sessions = new Map();
   let data = {
@@ -481,6 +495,24 @@ function start() {
   }
   async function act(name, payload) {
     switch (name) {
+      case "hardware":
+        return ai.inspect();
+      case "getOllama":
+        return shell.openExternal("https://ollama.com/download");
+      case "downloadModel":
+        return ai.perform("pull", payload);
+      case "askModel":
+        return ai.perform("chat", payload);
+      case "cancelAI":
+        return ai.cancel();
+      case "scratchStart":
+        return scratchpad.start(payload);
+      case "scratchControl":
+        return scratchpad.control(payload);
+      case "checkUpdates":
+        return updates.check(payload === true);
+      case "openUpdate":
+        return updates.open();
       case "state":
         return state();
       case "startHost":
@@ -694,6 +726,10 @@ function start() {
         },
       });
       const wc = win.webContents;
+      win.once("closed", () => {
+        ai.cancel();
+        scratchpad.stop();
+      });
       refreshEthernet();
       wc.setWindowOpenHandler(() => ({ action: "deny" }));
       wc.on("will-navigate", (e) => e.preventDefault());
@@ -740,6 +776,8 @@ function start() {
     e.preventDefault();
     if (quitting) return;
     quitting = true;
+    ai.cancel();
+    scratchpad.stop();
     clearTimeout(ethernetTimer);
     (async () => {
       await queue?.shutdown();
