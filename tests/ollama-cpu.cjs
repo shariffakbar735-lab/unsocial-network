@@ -30,7 +30,8 @@ async function verify() {
     proposal.files.some(
       (f) => f.path === "hello.txt" && /hello/i.test(f.content),
     ),
-    "CPU model must propose the requested file.",
+    "CPU model must propose the requested file. Received " +
+      JSON.stringify(proposal).slice(0, 600),
   );
   const running = await (await fetch("http://127.0.0.1:11434/api/ps")).json();
   assert.equal(running.models.find((m) => m.name === model)?.size_vram, 0);
