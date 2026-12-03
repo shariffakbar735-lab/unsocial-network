@@ -4,7 +4,7 @@ Unsocial Network is a desktop file exchange with invite-only rooms, presence and
 
 ## Desktop downloads
 
-Choose Windows, macOS or Linux on the download page. The desktop client includes its runtime and room service. [Download Unsocial Network](https://tech-decode-daily.github.io/unsocial-network/)
+Choose Windows, macOS or Linux on the download page. The desktop client includes its runtime and room service. [Download Unsocial Network](https://shariffakbar735-lab.github.io/unsocial-network/)
 
 For an offline copy of the page, `npm run build:site` uses the release files and checksum manifest in `dist` and writes `build/download-site/index.html`.
 

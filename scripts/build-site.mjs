@@ -49,14 +49,14 @@ if (remoteAssets) {
 const systems = [
   {
     id: "windows", title: "Windows",
-    instruction: storeId ? "Select Get in Microsoft Store, then open Unsocial Network from Start." :
-      "Open the downloaded setup file and choose Install. This installer is unsigned and Windows may show a SmartScreen warning.",
+    instruction: "Open the downloaded setup file and choose Install. This installer is unsigned and Windows may show a SmartScreen warning." +
+      (storeId ? " For the Store-signed edition, choose Microsoft Store." : ""),
     builds: [{ suffix: "Windows-x64-Setup.exe", label: "Download for Windows", detail: "Intel / AMD 64-bit · EXE installer" }],
   },
   {
     id: "macos", title: "macOS",
     instruction: "Open the downloaded package and follow Installer. It selects the right version for your Mac and puts Unsocial Network in Applications." +
-      (["0.1.2", "0.1.3"].includes(version) ? " This version is unsigned and macOS may block installation." : ""),
+      (["0.1.2", "0.1.3", "0.1.5"].includes(version) ? " This installer is unsigned and macOS may block installation." : ""),
     builds: [{ suffix: "macOS.pkg", label: "Download for Mac", detail: "Apple Silicon and Intel · PKG installer" }],
   },
   {
@@ -84,9 +84,9 @@ async function binaryLink(build) {
 
 const panels = [];
 for (const system of systems) {
-  const links = system.id === "windows" && storeId
-    ? ['<a class="button" href="https://apps.microsoft.com/detail/' + storeId + '">Get from Microsoft Store</a>']
-    : await Promise.all(system.builds.map(binaryLink));
+  const links = await Promise.all(system.builds.map(binaryLink));
+  if (system.id === "windows" && storeId)
+    links.push('<div><a class="button" href="https://apps.microsoft.com/detail/' + storeId + '">Get from Microsoft Store</a><p class="details">Store-signed edition · Version follows Microsoft certification</p></div>');
   panels.push(`<section class="platform" id="${system.id}"><h3>${system.title}</h3><p>${system.instruction}</p><div class="binaries">${links.join("\n")}</div></section>`);
 }
 const replacements = { version, source, sourceLabel: remoteAssets ? "GitHub" : "Readme", notes, checksums, panels: panels.join("\n") };
