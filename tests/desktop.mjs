@@ -65,6 +65,7 @@ try {
   await h.w.locator("#source").fill("const value = ;");
   await h.w.locator("#compile-code").click();
   await h.w.locator("#explain-code").click();
+  await h.w.locator("#hardware-panel summary").click();
   await h.w
     .locator("#hardware-specs")
     .getByText("Processor", { exact: true })
@@ -76,7 +77,114 @@ try {
   await h.w.locator("#run-code").click();
   await h.w.locator("#stop-code").click();
   await h.w.locator("#code-status").getByText("Stopped.").waitFor();
+  await h.w.locator("#new-sandbox").click();
+  await h.w.locator("#source-caption").getByText("index.html").waitFor();
+  const previewPromise = h.app.waitForEvent("window");
+  await h.w.locator("#preview-project").click();
+  const preview = await previewPromise;
+  await preview.getByRole("heading", { name: "Hello, world!" }).waitFor();
+  assert.equal(
+    await preview.evaluate(() => typeof window.network),
+    "undefined",
+  );
+  await preview.close();
+  await h.w
+    .locator("#project-tree")
+    .getByRole("button", { name: "style.css" })
+    .click();
+  await h.w.locator("#source").fill("body { color: teal; }");
+  await h.w
+    .locator("#file-tabs")
+    .getByRole("button", { name: "index.html" })
+    .click();
+  await h.w
+    .locator("#file-tabs")
+    .getByRole("button", { name: /style.css/ })
+    .click();
+  assert.equal(
+    await h.w.locator("#source").inputValue(),
+    "body { color: teal; }",
+  );
+  await h.w.locator("#save-file").click();
+  await h.w.locator("#studio-status").getByText("Saved style.css").waitFor();
+  await h.app.evaluate(() => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (url, ...args) =>
+      String(url) === "https://api.openai.com/v1/responses"
+        ? Promise.resolve(
+            Response.json({
+              output: [
+                {
+                  content: [
+                    {
+                      type: "output_text",
+                      text: JSON.stringify({
+                        summary: "Added a page.",
+                        files: [
+                          { path: "about.html", content: "<h1>About</h1>" },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              ],
+            }),
+          )
+        : original(url, ...args);
+    globalThis.restoreAgentTest = () => {
+      globalThis.fetch = original;
+    };
+  });
+  await h.w.locator("#agent-provider").selectOption("openai");
+  await h.w.locator("#agent-key").fill("fixture-for-local-test");
+  await h.w.locator("#key-save").click();
+  await h.w
+    .locator("#key-status")
+    .getByText(/Key configured/)
+    .waitFor();
+  await h.w.locator("#ai-prompt").fill("Add an about page.");
+  await h.w.locator("#agent-generate").click();
+  await h.w
+    .locator("#agent-review")
+    .getByRole("button", { name: "Apply to project" })
+    .click();
+  await h.w.locator("#source-caption").getByText("about.html").waitFor();
+  assert.equal(await h.w.locator("#source").inputValue(), "<h1>About</h1>");
+  await h.w.locator("#key-remove").click();
+  await h.app.evaluate(() => globalThis.restoreAgentTest());
+  await h.w.locator("[data-nav=security]").click();
+  await h.w.locator("#inspect-url").fill("http://example.org/team");
+  await h.w.locator("#check-link").click();
+  await h.w
+    .locator("#link-result")
+    .getByText(/unencrypted HTTP/)
+    .waitFor();
+  const report = path.join(tmp, "alerts.json");
+  await fs.writeFile(
+    report,
+    JSON.stringify([
+      { rule: { description: "Login review" }, agent: { name: "desktop" } },
+    ]),
+  );
+  await h.app.evaluate(({ dialog }, file) => {
+    const original = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => {
+      dialog.showOpenDialog = original;
+      return { canceled: false, filePaths: [file] };
+    };
+  }, report);
+  await h.w.locator("#open-report").click();
+  await h.w
+    .locator("#report-results")
+    .getByText(/Login review/)
+    .waitFor();
+  await h.w.locator("#report-filter").fill("no matches");
+  await h.w
+    .locator("#report-name")
+    .getByText(/0 matching rows/)
+    .waitFor();
   let g = await launch("guest");
+  await h.w.locator("[data-nav=rooms]").click();
   await h.w.locator("[data-nav=ethernet]").click();
   await h.w.getByRole("heading", { name: "Wired adapters" }).waitFor();
   await h.w.waitForFunction(
@@ -95,9 +203,11 @@ try {
     if (
       app.isPackaged &&
       process.platform === "win32" &&
-      process.getBuiltinModule("node:fs").existsSync(
-        path.join(path.dirname(process.execPath), "store-updates.exe"),
-      )
+      process
+        .getBuiltinModule("node:fs")
+        .existsSync(
+          path.join(path.dirname(process.execPath), "store-updates.exe"),
+        )
     )
       return true;
     const fetchRelease = globalThis.fetch,
@@ -290,6 +400,14 @@ try {
   await openSavedRoom(g.w, "Night shift");
   await h.w.locator("#pick").click();
   await g.w.locator("#files button").first().click();
+  const receipt = g.w
+    .locator("#room-jobs")
+    .getByRole("button", { name: /Show in folder|Save after review/ });
+  await receipt.first().waitFor({ timeout: 200000 });
+  if ((await receipt.first().innerText()) === "Save after review") {
+    g.w.once("dialog", (dialog) => dialog.accept());
+    await receipt.first().click();
+  }
   await g.w.locator("#room-jobs").getByText("Show in folder").waitFor();
   assert.equal(
     await fs.readFile(path.join(out, "protocol-note.txt"), "utf8"),

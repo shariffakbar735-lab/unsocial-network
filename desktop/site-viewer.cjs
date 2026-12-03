@@ -87,11 +87,11 @@ function asset(room, request) {
     req.end();
   });
 }
-function openSite(room, parent) {
+function openViewer(title, parent, serve, entry = "") {
   const ses = session.fromPartition("site-" + randomUUID(), { cache: false });
   ses.protocol.handle(scheme, async (req) => {
     try {
-      return await asset(room, req);
+      return await serve(req);
     } catch {
       return new Response("Website unavailable.", { status: 502 });
     }
@@ -109,7 +109,7 @@ function openSite(room, parent) {
     parent,
     width: 950,
     height: 700,
-    title: room.Name + " · Room website",
+    title,
     autoHideMenuBar: true,
     webPreferences: {
       session: ses,
@@ -126,7 +126,67 @@ function openSite(room, parent) {
   });
   viewer.on("page-title-updated", (e) => e.preventDefault());
   viewer.on("closed", () => ses.protocol.unhandle(scheme));
-  viewer.loadURL(origin).catch(() => {});
+  viewer.loadURL(origin + entry).catch(() => {});
   return viewer;
 }
-module.exports = { openSite };
+function openSite(room, parent) {
+  return openViewer(room.Name + " · Room website", parent, (req) =>
+    asset(room, req),
+  );
+}
+async function openProjectPreview(root, entry, parent) {
+  const { readBytes } = require("./project.cjs");
+  const path = require("node:path");
+  if (!/\.html?$/i.test(entry))
+    throw Error("Select an HTML file or create index.html to preview.");
+  await readBytes(root, entry, 1024 * 1024);
+  const types = {
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+  };
+  return openViewer(
+    path.basename(root) + " · Preview",
+    parent,
+    async (req) => {
+      if (!req.url.startsWith(origin) || !["GET", "HEAD"].includes(req.method))
+        return new Response(null, { status: 403 });
+      const name =
+        new URL(req.url).pathname
+          .slice(1)
+          .split("/")
+          .map(decodeURIComponent)
+          .join("/") || "index.html";
+      const type = types[path.extname(name).toLowerCase()];
+      if (!type) return new Response(null, { status: 404 });
+      try {
+        const bytes = await readBytes(root, name, 16 * 1024 * 1024);
+        return new Response(req.method === "HEAD" ? null : bytes, {
+          headers: {
+            "Content-Type": type,
+            "Content-Security-Policy": policy,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch {
+        return new Response(null, { status: 404 });
+      }
+    },
+    entry.split("/").map(encodeURIComponent).join("/"),
+  );
+}
+module.exports = { openSite, openProjectPreview };

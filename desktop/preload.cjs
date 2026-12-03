@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const call = (op, arg, room) => ipcRenderer.invoke("command", op, arg, room);
 contextBridge.exposeInMainWorld("network", {
+  security: (action, args) => call("security", { action, args }),
+  editor: (action, args) => call("editor", { action, args }),
+  onProjectTask: (fn) =>
+    ipcRenderer.on("project-task", (_e, value) => fn(value)),
   hardware: () => call("hardware"),
   getOllama: () => call("getOllama"),
   downloadModel: (model) => call("downloadModel", { model }),

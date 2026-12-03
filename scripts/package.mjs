@@ -109,6 +109,7 @@ async function tree(src, to) {
 }
 await tree("desktop", appRoot + "desktop/");
 await tree("node_modules/ws", appRoot + "node_modules/ws/");
+for (const dep of ["yauzl", "pend"]) await tree("node_modules/" + dep, appRoot + "node_modules/" + dep + "/");
 const goRoot = execFileSync("go", ["env", "GOROOT"], {
   encoding: "utf8",
 }).trim();

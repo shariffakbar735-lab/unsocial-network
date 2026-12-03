@@ -1,6 +1,5 @@
 "use strict";
 (() => {
-  const history = [];
   let machine,
     task,
     checking = false,
@@ -18,10 +17,7 @@
     $("download-model").hidden = !!model?.present;
     $("download-model").disabled =
       !machine?.runtime || !model?.fits || !!task || checking;
-    $("ask-ai").disabled = !machine?.runtime || !model?.present || !!task;
     $("cancel-ai").hidden = !task;
-    $("ai-prompt").readOnly = !!task;
-    $("clear-ai").disabled = !!task;
     if (!model) return;
     const details = [model.freeGiB + " GiB available RAM suggested"];
     if (model.present) details.push("Installed");
@@ -77,7 +73,7 @@
       text(
         "runtime-status",
         machine.runtime
-          ? "Ollama is running on this computer. Questions and answers stay here."
+          ? "Ollama is running on this computer."
           : "Install or start Ollama on this computer, then choose Refresh. A dedicated GPU is optional.",
       );
       $("install-runtime").hidden = machine.runtime;
@@ -104,65 +100,28 @@
       showModel();
     }
   }
-  async function aiTask(kind) {
+  async function downloadModel() {
     if (task) return;
-    task = kind;
-    const model = $("model-choice").value;
+    task = "download";
     showModel();
-    text(
-      "ai-status",
-      kind === "download" ? "Starting download…" : "Generating locally…",
-    );
-    if (kind === "ask") text("ai-output", "");
+    text("ai-status", "Starting download…");
     try {
-      if (kind === "download")
-        text("ai-status", await api.downloadModel(model));
-      else {
-        const question = $("ai-prompt").value;
-        const answer = await api.askModel(model, question, history.slice(-2));
-        text("ai-output", answer);
-        history.push({ question, answer });
-        if (history.length > 6) history.shift();
-        $("ai-history").replaceChildren(
-          ...history.slice(0, -1).map((turn) => {
-            const details = el("details");
-            details.append(
-              el("summary", turn.question.slice(0, 120)),
-              el("pre", turn.answer, "tool-output"),
-            );
-            return details;
-          }),
-          el("strong", question.slice(0, 120)),
-        );
-        $("ai-prompt").value = "";
-        $("clear-ai").hidden = false;
-        text("ai-status", "Response complete.");
-      }
+      text("ai-status", await api.downloadModel($("model-choice").value));
     } catch (err) {
       text("ai-status", cleanError(err));
     } finally {
       task = null;
-      showModel();
-      if (kind === "download") await refresh();
+      await refresh();
     }
   }
   api.onAIProgress((value) => {
-    if (task) text(task === "ask" ? "ai-output" : "ai-status", value);
+    if (task) text("ai-status", value);
   });
   window.addEventListener("inspect-hardware", refresh);
   $("refresh-hardware").onclick = refresh;
   $("model-choice").onchange = showModel;
   $("install-runtime").onclick = () => run(() => api.getOllama());
-  $("download-model").onclick = () => aiTask("download");
-  $("ask-ai").onclick = () => aiTask("ask");
-  $("clear-ai").onclick = () => {
-    history.length = 0;
-    $("ai-history").replaceChildren();
-    $("ai-prompt").value = "";
-    text("ai-output", "");
-    text("ai-status", "");
-    $("clear-ai").hidden = true;
-  };
+  $("download-model").onclick = downloadModel;
   $("cancel-ai").onclick = () => run(() => api.cancelAI());
   api.onScratchStatus((s) => {
     const paused = s.phase === "paused",
@@ -199,7 +158,7 @@
       "\n\n" +
       snippetError
     ).slice(0, 5000);
-    nav("ai");
+    window.dispatchEvent(new Event("open-agent"));
     $("ai-prompt").focus();
   };
   async function checkUpdates(manual = false) {

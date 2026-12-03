@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- Rooms groups the room directory, wired connections and transfers.
+- Development adds a multi-file editor, local website sandbox, npm tasks, GitHub project and skill imports, and reviewed coding-agent changes with Ollama, OpenAI or Anthropic.
+- Downloads receive antivirus and image checks before publication. The security section provides file review, re-encoded image previews, local link checks and optional VirusTotal domain reports.
+- Inspect network interfaces and local services, review Nmap and Burp reports, summarize Wireshark captures and filter Splunk or Wazuh exports.
+
 ## 0.1.5
 
 - Compile and run JavaScript snippets in the desktop Code lab. Set a line breakpoint, inspect variables and step through code without installing a language runtime.

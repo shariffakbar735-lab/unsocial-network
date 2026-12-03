@@ -18,6 +18,20 @@ async function verify() {
     prompt: "In JavaScript, what does console.log(2 + 2) print?",
   });
   assert.ok(reply.trim().length > 0);
+  const proposal = await require("../desktop/coding-agent.cjs").generate({
+    provider: "ollama",
+    model,
+    task: "Create a new text file named hello.txt containing Hello.",
+    files: [],
+    skills: [],
+    signal: AbortSignal.timeout(180000),
+  });
+  assert.ok(
+    proposal.files.some(
+      (f) => f.path === "hello.txt" && /hello/i.test(f.content),
+    ),
+    "CPU model must propose the requested file.",
+  );
   const running = await (await fetch("http://127.0.0.1:11434/api/ps")).json();
   assert.equal(running.models.find((m) => m.name === model)?.size_vram, 0);
   console.log(

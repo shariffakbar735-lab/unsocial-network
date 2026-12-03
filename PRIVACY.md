@@ -1,6 +1,6 @@
 # Unsocial Network privacy notice
 
-The other guy publishes Unsocial Network. This notice covers the desktop app through version 0.1.5. Updated December 2, 2026.
+The other guy publishes Unsocial Network. This notice covers the desktop app through version 0.1.6. Updated December 3, 2026.
 
 ## When you join a room
 
@@ -19,6 +19,10 @@ Your computer stores preferences and downloaded files. The app uses operating-sy
 In version 0.1.5, Code lab runs snippets in a separate local renderer. Local AI reads hardware information on your computer and uses Ollama on the local loopback interface. Choosing Download asks Ollama to fetch the selected model from its registry. The app sends your question and excerpts from up to two preceding turns to local Ollama. You can clear the conversation at any time. Choosing to explain a code error fills an editable question before you send it. Room messages, files, hardware readings and questions are not sent to the publisher.
 
 The update check contacts Microsoft Store for Store installations and the public GitHub releases API for direct installations. The service receives the network information needed to answer the request, including your IP address.
+
+Version 0.1.6 includes local project folders and a coding mode. Choosing a cloud provider sends your task and the contents of the files and skills you select to OpenAI or Anthropic using your API account. The local provider uses Ollama on your computer. GitHub receives repository and revision requests when you choose to download code or skills. Connecting a GitHub account sends its token to the GitHub API. API credentials use the same OS-protected session storage as memberships. If that storage is unavailable, credentials last for the current session.
+
+Files you receive are checked by the antivirus engine installed on your computer under its existing settings, including any cloud protection enabled by its administrator. Report imports and image previews are processed locally. Checking an address locally does not visit the page. Choosing the VirusTotal lookup sends the hostname and your VirusTotal API key to VirusTotal. The app excludes the URL path, query, fragment and room messages from that lookup.
 
 ## Publisher contact and support
 

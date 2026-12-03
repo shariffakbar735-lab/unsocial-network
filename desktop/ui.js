@@ -81,9 +81,18 @@ clock();
 setInterval(clock, 1000);
 function nav(p) {
   page = p;
+  const roomsPage = ["rooms", "ethernet", "transfers"].includes(p);
+  $("room-navigation").hidden = !roomsPage;
+  $("room-directory-tab").setAttribute(
+    "aria-current",
+    p === "rooms" ? "page" : "false",
+  );
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== p;
   for (const b of document.querySelectorAll("[data-nav]")) {
-    b.classList.toggle("on", b.dataset.nav === p);
+    const parentActive =
+      (roomsPage && b.dataset.nav === "rooms") ||
+      (p === "activity" && b.dataset.nav === "security");
+    b.classList.toggle("on", b.dataset.nav === p || parentActive);
     b.setAttribute("aria-current", b.dataset.nav === p ? "page" : "false");
   }
   $("crumb").textContent = {
@@ -91,11 +100,12 @@ function nav(p) {
     ethernet: "Ethernet",
     transfers: "Transfers",
     activity: "Activity",
-    code: "Code lab",
-    ai: "Local AI",
+    code: "Development",
+    security: "Network & security",
     settings: "Settings",
   }[p];
-  if (p === "ai") window.dispatchEvent(new Event("inspect-hardware"));
+  if (p === "code") window.dispatchEvent(new Event("enter-editor"));
+  if (p === "security") window.dispatchEvent(new Event("enter-security"));
 }
 async function showDirectory() {
   await api.directory();
@@ -103,6 +113,7 @@ async function showDirectory() {
   nav("rooms");
   window.scrollTo(0, 0);
 }
+$("room-directory-tab").onclick = () => run(showDirectory);
 document.querySelectorAll("[data-nav]").forEach((b) => {
   b.onclick = () =>
     b.dataset.nav === "rooms" ? run(showDirectory) : nav(b.dataset.nav);
@@ -140,8 +151,46 @@ function jobList(jobs) {
     if (j.error) main.append(el("span", j.error, "error"));
     if (["failed", "paused"].includes(j.status))
       wrap.append(button("Resume", () => api.transfer(j.id, "retry")));
-    if (j.kind === "download" && j.status === "complete")
-      wrap.append(button("Show in folder", () => api.show(j.id)));
+    if (j.kind === "download" && ["complete", "held"].includes(j.status)) {
+      main.append(
+        el(
+          "span",
+          j.safety
+            ? [
+                j.safety.av.message,
+                ...j.safety.flags,
+                ...(j.safety.image?.notes || []),
+              ].join(" ")
+            : "Received before file checks were enabled.",
+          "meta",
+        ),
+      );
+      wrap.append(button("Recheck", () => api.transfer(j.id, "rescan")));
+      if (j.safety?.av.state === "clear" && j.safety.image?.preview)
+        wrap.append(
+          button("Image preview", () => {
+            nav("security");
+            window.dispatchEvent(
+              new CustomEvent("preview-transfer", { detail: j }),
+            );
+          }),
+        );
+      if (j.status === "held" && j.safety && j.safety.av.state !== "blocked")
+        wrap.append(
+          button("Save after review", async () => {
+            if (
+              window.confirm(
+                "Save " +
+                  j.name +
+                  " to your download folder despite this file check?",
+              )
+            )
+              await api.transfer(j.id, "release");
+          }),
+        );
+      if (j.status === "complete" && j.safety?.av.state !== "blocked")
+        wrap.append(button("Show in folder", () => api.show(j.id)));
+    }
     return wrap;
   });
 }
@@ -297,6 +346,19 @@ function render(s) {
             group.append(words, copy);
             line.append(group);
             item.append(el("b", m.Sender), el("time", time(m.Time)), line);
+            for (const link of new Set(
+              (m.Text.match(/https?:\/\/[^\s<>"']+/gi) || []).slice(0, 8),
+            )) {
+              const addr = link.replace(/[.,;!]+$/, "");
+              const check = button("Check link", () => {
+                nav("security");
+                window.dispatchEvent(
+                  new CustomEvent("inspect-shared-link", { detail: addr }),
+                );
+              });
+              check.title = addr;
+              item.append(check);
+            }
             return item;
           })
         : [el("p", "No messages yet.", "quiet")]),

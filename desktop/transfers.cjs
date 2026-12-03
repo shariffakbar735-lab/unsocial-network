@@ -58,7 +58,18 @@ async function publish(part, dir, name, checkpoint) {
 }
 function publicJob(j) {
   const { id, kind, name, size, progress, status, error, file, room } = j;
-  return { id, kind, name, size, progress, status, error, file, room };
+  return {
+    id,
+    kind,
+    name,
+    size,
+    progress,
+    status,
+    error,
+    file,
+    room,
+    safety: j.safety,
+  };
 }
 class Transfers {
   constructor({
@@ -69,12 +80,22 @@ class Transfers {
     update,
     log = () => {},
     parallel = 2,
+    inspect = require("./file-safety.cjs").inspectFile,
   }) {
-    Object.assign(this, { jobs, session, folder, save, update, log, parallel });
+    Object.assign(this, {
+      jobs,
+      session,
+      folder,
+      save,
+      update,
+      log,
+      parallel,
+      inspect,
+    });
     this.active = new Map();
     this.stopping = false;
     for (const j of jobs)
-      if (!["complete", "cancelled", "failed"].includes(j.status)) {
+      if (!["complete", "cancelled", "failed", "held"].includes(j.status)) {
         j.status = "paused";
         j.error = "Paused during shutdown. Resume when ready.";
       }
@@ -161,6 +182,7 @@ class Transfers {
     try {
       if (j.kind === "upload") await this.upload(j, session.conn, base, signal);
       else await this.download(j, session.conn, base, signal);
+      if (j.status === "held") return;
       j.status = "complete";
       j.progress = j.size;
       j.error = "";
@@ -270,6 +292,7 @@ class Transfers {
         (await hashFile(j.publishPath, signal)) === j.hash
       ) {
         j.output = j.publishPath;
+        if (!j.safety) j.safety = await this.inspect(j.output, j.name, signal);
         if (partial) await fsp.unlink(j.part);
         return;
       }
@@ -329,6 +352,24 @@ class Transfers {
       );
     }
     signal.throwIfAborted();
+    j.status = "scanning";
+    this.changed();
+    j.safety = await this.inspect(j.part, j.name, signal);
+    signal.throwIfAborted();
+    if (j.safety.needsReview) {
+      j.status = "held";
+      this.changed();
+      return;
+    }
+    await this.release(j, signal);
+  }
+  async release(j, signal) {
+    signal.throwIfAborted();
+    const checked = await fsp.lstat(j.part);
+    if (!checked.isFile() || checked.nlink !== 1)
+      throw Error("Unexpected partial file.");
+    if ((await hashFile(j.part, signal)) !== j.hash)
+      throw Error("File changed after verification. Download it again.");
     j.output = await publish(j.part, j.dir, j.name, (candidate) => {
       j.publishPath = candidate;
       this.save();
@@ -347,6 +388,54 @@ class Transfers {
   async action(id, action) {
     const j = this.jobs.find((x) => x.id === id);
     if (!j) throw Error("Unknown transfer.");
+    if (["rescan", "release"].includes(action)) {
+      if (
+        j.kind !== "download" ||
+        !["complete", "held"].includes(j.status) ||
+        this.active.has(id)
+      )
+        throw Error("File check unavailable.");
+      if (
+        action === "release" &&
+        (j.status !== "held" || !j.safety || j.safety.av.state === "blocked")
+      )
+        throw Error("This file cannot be released.");
+      const ac = new AbortController();
+      this.active.set(id, ac);
+      try {
+        if (action === "rescan") {
+          const result = await this.inspect(
+            j.status === "complete" ? j.output : j.part,
+            j.name,
+            ac.signal,
+          );
+          if (
+            j.safety?.av.state === "blocked" &&
+            result.av.state === "unavailable"
+          )
+            throw Error(
+              "The recheck could not finish. The previous block still applies.",
+            );
+          j.safety = result;
+        }
+        if (
+          j.status === "held" &&
+          (action === "release" || !j.safety.needsReview)
+        ) {
+          await this.release(j, ac.signal);
+          j.status = "complete";
+        }
+      } finally {
+        if (j.status === "cancelling") {
+          await this.cleanup(j, this.session(j.room));
+          j.status = "cancelled";
+        }
+        this.active.delete(id);
+        this.changed();
+        this.pump();
+      }
+      return;
+    }
     if (action === "retry" && ["failed", "paused"].includes(j.status)) {
       j.status = "queued";
       j.error = "";

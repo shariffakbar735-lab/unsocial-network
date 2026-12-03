@@ -446,6 +446,7 @@ test(
             save: () => {},
             update: () => {},
             parallel: 3,
+            inspect: async () => ({av:{state:"clear",message:"Fixture engine reported no detection."},flags:[],needsReview:false}),
           });
         const uploads = engine(owner);
         await uploads.send(

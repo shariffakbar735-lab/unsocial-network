@@ -1,6 +1,6 @@
 {
   "name": "unsocial-network",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Private desktop rooms for file exchange and chat",
   "private": true,
   "main": "desktop/main.cjs",
@@ -14,13 +14,13 @@
     "package": "node scripts/package.mjs"
   },
   "dependencies": {
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@electron/osx-sign": "2.7.2",
     "electron": "45.4.1",
     "playwright-core": "1.65.1",
-    "yauzl": "3.4.0",
     "yazl": "3.3.1"
   }
 }

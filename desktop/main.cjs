@@ -24,7 +24,9 @@ const {
 } = require("./network.cjs");
 const { Transfers, publicJob } = require("./transfers.cjs");
 const { ethernet } = require("./ethernet.cjs");
-const { openSite } = require("./site-viewer.cjs");
+const { openSite, openProjectPreview } = require("./site-viewer.cjs");
+const { createEditor } = require("./editor.cjs");
+const { createSecurity } = require("./security.cjs");
 const { createAI } = require("./local-ai.cjs");
 const { createScratchpad } = require("./scratchpad.cjs");
 const { createUpdates } = require("./updates.cjs");
@@ -92,6 +94,23 @@ function start() {
       log("Session saving unavailable. This session is in memory.");
     }
   }
+  const integration = {
+    dialog,
+    window: () => win,
+    settings: () => data,
+    save,
+    secure: () => secure,
+  };
+  const security = createSecurity({
+    ...integration,
+    job: (id) => data.jobs.find((j) => j.id === id),
+  });
+  const editor = createEditor({
+    ...integration,
+    sandboxDir: path.join(profile, "sandboxes"),
+    preview: openProjectPreview,
+    emitTask: (value) => emitTool("project-task", value),
+  });
   function localIPs() {
     return Object.values(os.networkInterfaces())
       .flat()
@@ -495,6 +514,10 @@ function start() {
   }
   async function act(name, payload) {
     switch (name) {
+      case "security":
+        return security.dispatch(payload.action, payload.args);
+      case "editor":
+        return editor.dispatch(payload.action, payload.args);
       case "hardware":
         return ai.inspect();
       case "getOllama":
@@ -726,6 +749,16 @@ function start() {
         },
       });
       const wc = win.webContents;
+      wc.on("will-prevent-unload", (event) => {
+        const choice = dialog.showMessageBoxSync(win, {
+          type: "question",
+          message: "Close with unsaved project files?",
+          buttons: ["Keep editing", "Discard edits"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (choice === 1) event.preventDefault();
+      });
       win.once("closed", () => {
         ai.cancel();
         scratchpad.stop();
@@ -774,8 +807,13 @@ function start() {
   app.on("before-quit", (e) => {
     if (shut) return;
     e.preventDefault();
+    if (win && !win.isDestroyed()) {
+      win.close();
+      return;
+    }
     if (quitting) return;
     quitting = true;
+    editor.cancel();
     ai.cancel();
     scratchpad.stop();
     clearTimeout(ethernetTimer);

@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="themes.css" />
     <script defer src="ui.js"></script>
     <script defer src="workbench-ui.js"></script>
+    <script defer src="editor-ui.js"></script>
+    <script defer src="security-ui.js"></script>
   </head>
   <body>
     <aside class="rail">
@@ -24,12 +26,8 @@
       </div>
       <nav aria-label="Workspace">
         <button data-nav="rooms"><i>▦</i> Rooms</button
-        ><button data-nav="ethernet"><i>⇄</i> Ethernet</button
-        ><button data-nav="transfers">
-          <i>⇅</i> Transfers <small id="job-count"></small></button
-        ><button data-nav="activity"><i>›_</i> Activity</button
-        ><button data-nav="code"><i>ƒ</i> Code lab</button
-        ><button data-nav="ai"><i>✧</i> Local AI</button
+        ><button data-nav="code"><i>ƒ</i> Development</button
+        ><button data-nav="security"><i>◎</i> Network &amp; security</button
         ><button data-nav="settings"><i>⚙</i> Settings</button>
       </nav>
       <div class="rail-end">
@@ -47,6 +45,13 @@
         <strong id="update-title"></strong>
         <button class="light" id="open-update">View update</button>
       </div>
+      <nav id="room-navigation" class="section-tabs" aria-label="Rooms">
+        <button id="room-directory-tab">Room directory</button>
+        <button data-nav="ethernet">Ethernet</button>
+        <button data-nav="transfers">
+          Transfers <small id="job-count"></small>
+        </button>
+      </nav>
       <section id="rooms" class="view">
         <div id="directory">
           <div class="heading"><h1>Room directory</h1></div>
@@ -164,85 +169,308 @@
         </section>
       </section>
       <section id="code" class="view" hidden>
-        <div class="heading"><h1>JavaScript code lab</h1></div>
-        <section class="panel">
-          <div class="panel-head"><h2>Scratchpad</h2></div>
-          <div class="tool-body">
-            <label for="source">JavaScript snippet</label>
-            <textarea id="source" rows="9" spellcheck="false" maxlength="32768">
+        <div class="heading studio-heading">
+          <h1>Development</h1>
+          <button
+            class="solid"
+            id="agent-toggle"
+            aria-expanded="false"
+            aria-controls="agent-panel"
+          >
+            AI mode
+          </button>
+        </div>
+        <div class="panel studio-toolbar">
+          <div>
+            <strong id="project-name">Scratchpad</strong>
+            <div class="meta" id="project-path"></div>
+          </div>
+          <div class="actions tool-actions">
+            <button class="light" id="new-project">New project</button
+            ><button class="light" id="open-project">Open folder</button
+            ><button class="light" id="new-sandbox">New sandbox</button>
+            <button class="light" id="import-toggle" aria-expanded="false">
+              Import GitHub
+            </button>
+          </div>
+        </div>
+        <form id="repo-form" class="panel tool-body" hidden>
+          <label for="repo-source">GitHub repository</label
+          ><input id="repo-source" placeholder="owner/repository" required />
+          <label for="repo-ref">Branch, tag or commit (optional)</label
+          ><input id="repo-ref" placeholder="Default branch" />
+          <div class="actions tool-actions">
+            <button type="submit" class="solid" id="repo-download">
+              Download project
+            </button>
+            <button type="button" class="light" id="skill-install">
+              Install skills into project
+            </button>
+            <button type="button" class="light" id="import-cancel" hidden>
+              Cancel download
+            </button>
+          </div>
+          <details>
+            <summary>GitHub account</summary>
+            <div class="tool-body">
+              <label for="github-token">Access token</label
+              ><input id="github-token" type="password" autocomplete="off" />
+              <small
+                >Public repositories work without an account. For private
+                repositories, grant read access to contents for the repositories
+                you choose.</small
+              >
+              <div class="actions">
+                <button type="button" class="light" id="github-connect">
+                  Connect account</button
+                ><button type="button" class="light" id="github-disconnect">
+                  Disconnect
+                </button>
+              </div>
+              <span id="github-account" role="status"></span>
+            </div>
+          </details>
+        </form>
+        <div id="studio-status" role="status"></div>
+        <div class="studio-grid">
+          <section class="panel studio-explorer">
+            <div class="panel-head">
+              <h2>Files</h2>
+              <button
+                class="light"
+                id="tree-refresh"
+                aria-label="Refresh project files"
+              >
+                Refresh
+              </button>
+            </div>
+            <div id="project-tree"></div>
+            <form id="new-file-form" class="tool-body">
+              <label for="new-path">New file</label>
+              <input id="new-path" required placeholder="src/index.js" /><button
+                class="light"
+              >
+                Create file
+              </button>
+            </form>
+          </section>
+          <section class="panel studio-editor">
+            <div id="file-tabs" aria-label="Open files"></div>
+            <div class="tool-body">
+              <label for="source" id="source-caption"
+                >JavaScript scratchpad</label
+              >
+              <textarea id="source" rows="14" spellcheck="false" wrap="off">
 const attendees = ["Ada", "Lin"];
 const count = attendees.length;
 console.log(count);</textarea>
-            <div class="actions tool-actions">
-              <button class="light" id="compile-code">Compile</button>
-              <button class="solid" id="run-code">Run</button>
-              <label
-                >Break on line
-                <input id="break-line" type="number" min="1" value="2"
-              /></label>
-              <button class="light" id="debug-code">Debug</button>
-              <button class="light" id="stop-code" hidden>Stop</button>
+              <div class="actions tool-actions">
+                <button class="solid" id="save-file">Save</button>
+                <button class="light" id="close-file">Close file</button>
+                <button class="light" id="preview-project">
+                  Preview website
+                </button>
+              </div>
+              <div id="js-tools" class="actions tool-actions">
+                <button class="light" id="compile-code">Compile</button
+                ><button class="solid" id="run-code">Run JS</button>
+                <label
+                  >Break on line
+                  <input id="break-line" type="number" min="1" value="2"
+                /></label>
+                <button class="light" id="debug-code">Debug</button
+                ><button class="light" id="stop-code" hidden>Stop</button>
+              </div>
+              <span id="code-status" role="status">Ready</span>
+              <pre id="code-output" class="tool-output"></pre>
+              <pre id="code-vars" class="tool-output" hidden></pre>
+              <div class="actions tool-actions">
+                <button class="light" id="step-code" hidden>Step over</button>
+                <button class="light" id="resume-code" hidden>Continue</button>
+                <button class="light" id="explain-code" hidden>
+                  Send error to AI mode
+                </button>
+              </div>
             </div>
+          </section>
+        </div>
+        <details id="project-tasks" class="panel tool-body" hidden>
+          <summary>Project tasks</summary>
+          <label for="task-choice">npm task</label
+          ><select id="task-choice"></select>
+          <pre id="task-command" class="tool-output"></pre>
+          <p>Runs on this computer with your account permissions.</p>
+          <div class="actions">
+            <button class="solid" id="task-run">Run task</button
+            ><button class="light" id="task-stop" hidden>Stop task</button>
           </div>
-        </section>
-        <section class="panel">
-          <div class="panel-head"><h2>Console and debugger</h2></div>
+          <span id="task-status" role="status"></span>
+          <pre id="task-output" class="tool-output"></pre>
+        </details>
+        <section id="agent-panel" class="panel" hidden>
+          <div class="panel-head"><h2>Coding agent</h2></div>
           <div class="tool-body">
-            <span id="code-status" role="status">Ready</span>
-            <pre id="code-output" class="tool-output"></pre>
-            <pre id="code-vars" class="tool-output" hidden></pre>
+            <label for="agent-provider">Provider</label
+            ><select id="agent-provider">
+              <option value="ollama">Ollama · local</option>
+              <option value="openai">OpenAI API</option>
+              <option value="anthropic">Anthropic API</option>
+            </select>
+            <div id="cloud-config" class="tool-body" hidden>
+              <label for="agent-model">API model ID</label
+              ><input id="agent-model" autocomplete="off" />
+              <label id="effort-label" for="agent-effort"
+                >Reasoning effort</label
+              ><select id="agent-effort">
+                <option value="default">Model default</option>
+                <option>low</option>
+                <option>medium</option>
+                <option>high</option>
+                <option>xhigh</option>
+                <option>max</option>
+              </select>
+              <label for="agent-key">Provider API key</label
+              ><input
+                id="agent-key"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <div class="actions tool-actions">
+                <button class="light" id="key-save">Save key</button
+                ><button class="light" id="key-remove">Forget key</button>
+              </div>
+              <span id="key-status" role="status"></span>
+            </div>
+            <div id="local-config" class="tool-body">
+              <details id="hardware-panel">
+                <summary>Hardware and local models</summary>
+                <button class="light" id="refresh-hardware">Refresh</button>
+                <dl id="hardware-specs"></dl>
+                <span id="hardware-status" role="status"></span>
+              </details>
+              <p id="runtime-status" role="status"></p>
+              <button class="light" id="install-runtime" hidden>
+                Get Ollama
+              </button>
+              <label for="model-choice">Local model</label
+              ><select id="model-choice" disabled></select
+              ><span id="model-fit"></span>
+              <button class="light" id="download-model" disabled>
+                Download model</button
+              ><button class="light" id="cancel-ai" hidden>
+                Cancel download
+              </button>
+              <span id="ai-status" role="status"></span>
+            </div>
+            <fieldset>
+              <legend>Files to share with the agent</legend>
+              <div id="agent-context"></div>
+            </fieldset>
+            <fieldset>
+              <legend>Project skills</legend>
+              <div id="agent-skills"></div>
+            </fieldset>
+            <label for="ai-prompt">Coding task</label
+            ><textarea
+              id="ai-prompt"
+              rows="4"
+              maxlength="10000"
+              placeholder="Build a small website with an HTML page, stylesheet and script."
+            ></textarea>
+            <p id="agent-destination"></p>
             <div class="actions tool-actions">
-              <button class="light" id="step-code" hidden>Step over</button>
-              <button class="light" id="resume-code" hidden>Continue</button>
-              <button class="light" id="explain-code" hidden>
-                Ask local AI about this error
+              <button class="solid" id="agent-generate">Generate changes</button
+              ><button class="light" id="agent-cancel" hidden>
+                Cancel generation
               </button>
             </div>
+            <p id="agent-status" role="status"></p>
+            <div id="agent-review"></div>
           </div>
         </section>
       </section>
-      <section id="ai" class="view" hidden>
-        <div class="heading"><h1>Local AI</h1></div>
-        <section class="panel">
-          <div class="panel-head">
-            <h2>This computer</h2>
-            <button class="light" id="refresh-hardware">Refresh</button>
-          </div>
-          <div class="tool-body">
-            <dl id="hardware-specs"></dl>
-            <span id="hardware-status" role="status"></span>
-          </div>
-        </section>
-        <section class="panel">
-          <div class="panel-head"><h2>Coding assistant</h2></div>
-          <div class="tool-body">
-            <p id="runtime-status" role="status"></p>
-            <button class="light" id="install-runtime" hidden>
-              Get Ollama
-            </button>
-            <label for="model-choice">Local model</label>
-            <select id="model-choice" disabled></select>
-            <span id="model-fit"></span>
-            <button class="light" id="download-model" disabled>
-              Download model
-            </button>
-            <label for="ai-prompt">Your question</label>
-            <div id="ai-history"></div>
-            <textarea
-              id="ai-prompt"
-              maxlength="5000"
-              rows="4"
-              placeholder="Paste an error or ask about your code."
-            ></textarea>
-            <div class="actions">
-              <button class="solid" id="ask-ai" disabled>Ask locally</button>
-              <button class="light" id="cancel-ai" hidden>Cancel</button>
+      <section id="security" class="view" hidden>
+        <div class="heading studio-heading">
+          <h1>Network &amp; security</h1>
+          <button class="light" data-nav="activity">Activity log</button>
+        </div>
+        <div class="security-grid">
+          <section class="panel">
+            <div class="panel-head"><h2>File inspection</h2></div>
+            <div class="tool-body">
+              <p>
+                Scan a file with Microsoft Defender or ClamAV. Room downloads
+                are checked before they are saved under their original name.
+              </p>
+              <button class="light" id="inspect-file">Choose file</button>
+              <p id="inspect-result" class="check-result" role="status"></p>
+              <button class="light" id="inspect-preview" hidden>
+                Show re-encoded preview</button
+              ><img id="checked-image" alt="Re-encoded image preview" hidden />
+              <small
+                >PNG and JPEG checks look for extra data and metadata. Hidden
+                information inside pixels can escape these checks.</small
+              >
             </div>
-            <button class="light" id="clear-ai" hidden>Clear conversation</button>
-            <span id="ai-status" role="status"></span>
-            <pre id="ai-output" class="tool-output"></pre>
-          </div>
-        </section>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Link checker</h2></div>
+            <div class="tool-body">
+              <label for="inspect-url">Web address</label
+              ><input id="inspect-url" placeholder="https://example.org" />
+              <button class="light" id="check-link">
+                Inspect address locally
+              </button>
+              <p id="link-result" class="check-result" role="status"></p>
+              <button class="light" id="check-domain" disabled>
+                Check domain with VirusTotal</button
+              ><small
+                >Only the hostname is sent when you request this lookup.</small
+              >
+              <details>
+                <summary>VirusTotal API key</summary>
+                <div class="tool-body">
+                  <label for="vt-key">API key</label
+                  ><input id="vt-key" type="password" autocomplete="off" />
+                  <div class="actions">
+                    <button class="light" id="vt-save">Save key</button
+                    ><button class="light" id="vt-clear">Forget key</button>
+                  </div>
+                  <span id="vt-status"></span>
+                </div>
+              </details>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>This computer</h2></div>
+            <div class="tool-body">
+              <div class="actions">
+                <button class="light" id="net-refresh">Refresh adapters</button
+                ><button class="light" id="net-scan">
+                  Check local services
+                </button>
+              </div>
+              <p id="net-tools"></p>
+              <pre id="net-interfaces" class="tool-output"></pre>
+              <p id="net-result" class="check-result" role="status"></p>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Security reports</h2></div>
+            <div class="tool-body">
+              <p>
+                Open Nmap or Burp XML, Wireshark captures, or JSON exports from
+                Splunk and Wazuh.
+              </p>
+              <button class="light" id="open-report">Open report</button
+              ><label for="report-filter">Filter results</label>
+              <input id="report-filter" type="search" disabled />
+              <p id="report-name" role="status"></p>
+              <pre id="report-results" class="tool-output"></pre>
+            </div>
+          </section>
+        </div>
       </section>
       <section id="settings" class="view" hidden>
         <div class="heading"><h1>Settings</h1></div>

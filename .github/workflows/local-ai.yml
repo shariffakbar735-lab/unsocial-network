@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['desktop/local-ai.cjs', 'tests/ollama-cpu.cjs', '.github/workflows/local-ai.yml']
+    paths: ['desktop/local-ai.cjs', 'desktop/coding-agent.cjs', 'tests/ollama-cpu.cjs', '.github/workflows/local-ai.yml']
 permissions:
   contents: read
 jobs:
