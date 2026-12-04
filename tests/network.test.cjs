@@ -93,6 +93,62 @@ test(
     });
     await start();
     await t.test(
+      "password rooms, read-only guests and server-side private-message visibility",
+      async () => {
+        const adminClient = connect(admin);
+        const secure = await adminClient.request("POST", "/rooms", {
+          json: {
+            Name: "Protected",
+            Display: "Owner",
+            Password: "room phrase",
+            ReadOnlyGuests: true,
+          },
+        });
+        const route = "/rooms/" + secure.Room;
+        const join = (Display, Password) =>
+          connect().request("POST", route + "/join", {
+            json: { Display, Invite: secure.Invite, Password },
+          });
+        await assert.rejects(join("Guest", "wrong"), { status: 403 });
+        const guest = await join("Guest", "room phrase"),
+          third = await join("Third", "room phrase");
+        const guestConn = connect(guest.Token),
+          ownerConn = connect(secure.Token);
+        await assert.rejects(
+          guestConn.request("POST", route + "/chat", {
+            json: { Key: key(), Text: "attempt" },
+          }),
+          { status: 403 },
+        );
+        await assert.rejects(
+          guestConn.request("POST", route + "/files", {
+            json: {
+              Key: key(),
+              Name: "a.txt",
+              Mime: "text/plain",
+              Size: 0,
+              Hash: hash(""),
+            },
+          }),
+          { status: 403 },
+        );
+        await ownerConn.request("POST", route + "/chat", {
+          json: { Key: key(), Text: "private hello", To: guest.Member },
+        });
+        for (const c of [guestConn, ownerConn])
+          assert.ok(
+            (await c.request("GET", route + "/state")).Events.some(
+              (e) => e.Kind === "direct" && e.Text === "private hello",
+            ),
+          );
+        assert.ok(
+          !(
+            await connect(third.Token).request("GET", route + "/state")
+          ).Events.some((e) => e.Text === "private hello"),
+        );
+      },
+    );
+    await t.test(
       "TLS trust, malformed input and room credentials",
       async () => {
         const adminClient = connect(admin);
@@ -446,7 +502,14 @@ test(
             save: () => {},
             update: () => {},
             parallel: 3,
-            inspect: async () => ({av:{state:"clear",message:"Fixture engine reported no detection."},flags:[],needsReview:false}),
+            inspect: async () => ({
+              av: {
+                state: "clear",
+                message: "Fixture engine reported no detection.",
+              },
+              flags: [],
+              needsReview: false,
+            }),
           });
         const uploads = engine(owner);
         await uploads.send(

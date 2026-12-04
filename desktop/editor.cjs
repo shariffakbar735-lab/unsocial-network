@@ -10,6 +10,7 @@ const {
 } = require("./github-import.cjs");
 const { generate } = require("./coding-agent.cjs");
 const { tasks, createTasks } = require("./project-tasks.cjs");
+const { createRepository } = require("./repository.cjs");
 async function discoverSkills(root) {
   const skills = [];
   let visited = 0;
@@ -40,6 +41,7 @@ function createEditor({
   fetcher = (...args) => fetch(...args),
 }) {
   const runner = createTasks(emitTask);
+  const git = createRepository(settings);
   let current = null,
     restored = false,
     busy = false,
@@ -53,6 +55,7 @@ function createEditor({
         name: path.basename(current.root),
         root: current.root,
         sandbox: current.sandbox,
+        manifests: current.manifests,
       },
       githubLogin: settingsData.githubLogin || "",
       keys: {
@@ -68,15 +71,29 @@ function createEditor({
       throw Error("Choose a project folder.");
     const parent =
       sandboxDir && (await fs.realpath(sandboxDir).catch(() => null));
+    const manifests = (await fs.readdir(root, { withFileTypes: true }))
+      .filter(
+        (e) =>
+          e.isFile() &&
+          /^(?:package(?:-lock)?\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|Gemfile|composer\.json|pom\.xml|build\.gradle(?:\.kts)?|Package\.swift|[^/]+\.csproj)$/i.test(
+            e.name,
+          ),
+      )
+      .map((e) => e.name);
     restored = true;
     current = {
       root,
+      manifests,
       id: randomUUID(),
       sandbox:
         !!parent && (root === parent || root.startsWith(parent + path.sep)),
     };
     proposals.clear();
     settings().codingProject = root;
+    settings().recentProjects = [
+      root,
+      ...(settings().recentProjects || []).filter((p) => p !== root),
+    ].slice(0, 12);
     save();
     return info();
   }
@@ -88,6 +105,23 @@ function createEditor({
     return choice.canceled ? null : choice.filePaths[0];
   }
   async function dispatch(action, p = {}) {
+    if (action === "deviceStart") return git.device(p.client);
+    if (action === "devicePoll") {
+      const result = await git.poll();
+      if (!result) return null;
+      settings().githubToken = result.token;
+      settings().githubLogin = result.login;
+      save();
+      return info();
+    }
+    if (action === "deviceCancel") {
+      git.cancel();
+      return;
+    }
+    if (action === "browseRepos") return git.browse(p.query, p.mine);
+    if (action === "repoInfo") return git.repoInfo(p.source, p.kind);
+    if (action === "createRepo") return git.create(p.name, p.private);
+    if (action === "recent") return settings().recentProjects || [];
     if (action === "cancel") {
       controller?.abort();
       return;
@@ -141,11 +175,25 @@ function createEditor({
     if (action === "runTask" && current) {
       if (current.sandbox)
         throw Error("Native project tasks are disabled in a sandbox.");
-      return runner.start(current.root, p.key, p.command);
+      const item = current;
+      const consent = await dialog.showMessageBox(window(), {
+        type: "question",
+        message: "Run this project task on your computer?",
+        detail:
+          item.root +
+          "\n" +
+          p.command +
+          "\nThe task runs with your account permissions.",
+        buttons: ["Cancel", "Run task"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (consent.response !== 1 || current !== item) throw Error("Cancelled.");
+      return runner.start(item.root, p.key, p.command);
     }
     if (
       runner.active() &&
-      ["open", "new", "import", "sandbox"].includes(action)
+      ["open", "new", "import", "sandbox", "clone", "reopen"].includes(action)
     )
       throw Error("Stop the project task before switching projects.");
     if (action === "list" || action === "read" || action === "skills") {
@@ -158,6 +206,67 @@ function createEditor({
     if (busy) throw Error("Finish the current workspace operation first.");
     busy = true;
     try {
+      if (action === "reopen") {
+        if (!(settings().recentProjects || []).includes(p.root))
+          throw Error("Unknown recent project.");
+        return await select(p.root);
+      }
+      if (action === "clone") {
+        const dest = await chooseDirectory(
+          "Clone GitHub repository into folder",
+        );
+        return dest ? await select(await git.clone(p.source, dest)) : null;
+      }
+      if (action === "git") {
+        if (!current || current.sandbox)
+          throw Error("Open a regular Git project.");
+        const auth = await dialog.showMessageBox(window(), {
+          type: "question",
+          message: "Run Git " + p.op + " on this computer?",
+          detail:
+            current.root +
+            "\nGit uses your account permissions and configured credentials.",
+          buttons: ["Cancel", "Run Git"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (auth.response !== 1) throw Error("Cancelled.");
+        return await git.local(current.root, p.op, p);
+      }
+      if (action === "search") {
+        if (!current || typeof p.query !== "string" || !p.query.trim())
+          throw Error("Enter text to find.");
+        const hits = [],
+          query = p.query.slice(0, 256).toLowerCase();
+        let visited = 0;
+        async function walk(dir) {
+          for (const item of await project.list(current.root, dir)) {
+            if (hits.length >= 250 || ++visited > 8000) return;
+            if (item.directory) {
+              if (!["target", "dist", "build"].includes(item.name))
+                await walk(item.path);
+              continue;
+            }
+            let file;
+            try {
+              file = await project.readText(current.root, item.path);
+            } catch {
+              continue;
+            }
+            file.text.split(/\r?\n/).some((line, i) => {
+              if (line.toLowerCase().includes(query))
+                hits.push({
+                  path: item.path,
+                  line: i + 1,
+                  preview: line.trim().slice(0, 140),
+                });
+              return hits.length >= 250;
+            });
+          }
+        }
+        await walk("");
+        return { hits, limited: visited > 8000 || hits.length >= 250 };
+      }
       if (action === "sandbox") {
         await fs.mkdir(sandboxDir, { recursive: true, mode: 0o700 });
         const dir = await fs.mkdtemp(path.join(sandboxDir, "sandbox-"));
@@ -182,6 +291,13 @@ function createEditor({
       }
       if (action === "open" || action === "new") {
         let dir;
+        const template =
+          p.template &&
+          require("./runtime-catalog.cjs").catalog.find(
+            (t) => t.id === p.template && t.sample,
+          );
+        if (p.template && !template)
+          throw Error("Select an available project template.");
         if (action === "open")
           dir = await chooseDirectory("Open project folder");
         else {
@@ -193,6 +309,17 @@ function createEditor({
           if (!choice.canceled) {
             dir = choice.filePath;
             await fs.mkdir(dir);
+            if (template)
+              await fs.writeFile(
+                path.join(
+                  dir,
+                  (template.id === "jdk" ? "Main" : "main") +
+                    "." +
+                    template.ext[0],
+                ),
+                template.sample,
+                { flag: "wx", mode: 0o600 },
+              );
           }
         }
         return dir ? await select(dir) : null;
@@ -327,6 +454,7 @@ function createEditor({
   }
   return {
     dispatch,
+    current: () => current,
     cancel: () => {
       controller?.abort();
       runner.stop();

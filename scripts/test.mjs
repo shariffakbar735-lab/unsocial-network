@@ -9,6 +9,7 @@ for (const [cmd, args, cwd] of [
       "tests/network.test.cjs",
       "tests/workbench.test.cjs",
       "tests/studio-security.test.cjs",
+      "tests/platform.test.cjs",
     ],
     ".",
   ],

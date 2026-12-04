@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const call = (op, arg, room) => ipcRenderer.invoke("command", op, arg, room);
 contextBridge.exposeInMainWorld("network", {
+  discovery: (enabled) => call("discovery", enabled),
+  githubVerification: () => call("githubVerification"),
+  platform: (action, args) => call("platform", { action, args }),
+  onPlatformChange: (fn) => ipcRenderer.on("platform-change", () => fn()),
   security: (action, args) => call("security", { action, args }),
   editor: (action, args) => call("editor", { action, args }),
   onProjectTask: (fn) =>
@@ -31,7 +35,7 @@ contextBridge.exposeInMainWorld("network", {
   enter: (id) => call("enter", id),
   directory: () => call("directory"),
   invite: (room) => call("invite", undefined, room),
-  chat: (text, key, room) => call("chat", { text, key }, room),
+  chat: (text, key, room, to) => call("chat", { text, key, to }, room),
   leave: (room) => call("leave", undefined, room),
   forget: (id) => call("forget", id),
   send: (room) => call("send", undefined, room),

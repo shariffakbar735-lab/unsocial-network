@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-unsocial-editor-style'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Unsocial Network</title>
@@ -14,6 +14,8 @@
     <script defer src="workbench-ui.js"></script>
     <script defer src="editor-ui.js"></script>
     <script defer src="security-ui.js"></script>
+    <script defer src="platform-ui.js"></script>
+    <script defer src="editor-bundle.js"></script>
   </head>
   <body>
     <aside class="rail">
@@ -25,9 +27,11 @@
         ><span>unsocial<br />network<span class="brand-dot">.</span></span>
       </div>
       <nav aria-label="Workspace">
-        <button data-nav="rooms"><i>▦</i> Rooms</button
-        ><button data-nav="code"><i>ƒ</i> Development</button
-        ><button data-nav="security"><i>◎</i> Network &amp; security</button
+        <button data-nav="home"><i>⌂</i> Home</button>
+        <button data-nav="rooms"><i>▦</i> Communication</button
+        ><button data-nav="code"><i>ƒ</i> Developer</button
+        ><button data-nav="security"><i>◎</i> Security</button
+        ><button data-nav="tools"><i>↓</i> Tools &amp; Downloads</button
         ><button data-nav="settings"><i>⚙</i> Settings</button>
       </nav>
       <div class="rail-end">
@@ -52,7 +56,32 @@
           Transfers <small id="job-count"></small>
         </button>
       </nav>
-      <section id="rooms" class="view">
+      <section id="home" class="view" hidden>
+        <div class="heading"><h1>Home</h1></div>
+        <div class="security-grid">
+          <section class="panel">
+            <div class="panel-head"><h2>Communication</h2></div>
+            <div class="tool-body" id="home-rooms"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>This computer</h2></div>
+            <div class="tool-body" id="home-system" aria-live="off"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Transfers</h2></div>
+            <div class="tool-body" id="home-transfers"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Workspaces and tools</h2></div>
+            <div class="tool-body" id="home-work"></div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><h2>Recent activity</h2></div>
+          <div class="tool-body" id="home-activity"></div>
+        </section>
+      </section>
+      <section id="rooms" class="view" hidden>
         <div id="directory">
           <div class="heading"><h1>Room directory</h1></div>
           <article class="hero">
@@ -103,6 +132,12 @@
                 <span><i class="brick"></i> ROOM CHAT</span>
               </div>
               <div id="messages" aria-live="polite"></div>
+              <label class="chat-recipient"
+                >Send to
+                <select id="chat-recipient">
+                  <option value="">Everyone in room</option>
+                </select></label
+              >
               <form id="chat-form">
                 <input
                   id="chat-text"
@@ -148,6 +183,20 @@
       <section id="ethernet" class="view" hidden>
         <div class="heading"><h1>Ethernet connections</h1></div>
         <section class="panel">
+          <div class="panel-head"><h2>Nearby devices</h2></div>
+          <div class="tool-body">
+            <p>
+              Discovery advertises this computer’s name on the LAN while
+              enabled. A private invitation is still required to join a room.
+            </p>
+            <button class="light" id="discovery-toggle">
+              Enable LAN discovery
+            </button>
+            <p id="discovery-status"></p>
+            <div id="discovery-peers"></div>
+          </div>
+        </section>
+        <section class="panel">
           <div class="panel-head"><h2>Wired adapters</h2></div>
           <div id="wired-ports" aria-live="polite"></div>
         </section>
@@ -184,8 +233,15 @@
           <div>
             <strong id="project-name">Scratchpad</strong>
             <div class="meta" id="project-path"></div>
+            <div class="meta" id="project-manifests"></div>
           </div>
           <div class="actions tool-actions">
+            <label
+              >Project template
+              <select id="project-template">
+                <option value="">Empty folder</option>
+              </select></label
+            >
             <button class="light" id="new-project">New project</button
             ><button class="light" id="open-project">Open folder</button
             ><button class="light" id="new-sandbox">New sandbox</button>
@@ -231,6 +287,69 @@
             </div>
           </details>
         </form>
+        <details class="panel tool-body">
+          <summary>Projects and version control</summary>
+          <div class="tool-body">
+            <div class="actions">
+              <select id="recent-project" aria-label="Recent projects"></select
+              ><button class="light" id="recent-open">Reopen project</button>
+            </div>
+            <label for="git-search">GitHub repository search</label
+            ><input id="git-search" />
+            <div class="actions">
+              <button class="light" id="github-search">Search public</button
+              ><button class="light" id="github-mine">My repositories</button>
+            </div>
+            <div id="github-results"></div>
+            <label for="git-source">Repository (owner/name)</label
+            ><input id="git-source" />
+            <div class="actions tool-actions">
+              <button class="light" id="git-clone">Clone repository</button
+              ><button class="light" id="git-readme">Read README</button
+              ><button class="light" id="git-issues">Issues</button
+              ><button class="light" id="git-pulls">Pull requests</button
+              ><button class="light" id="git-create">
+                Create private repository
+              </button>
+            </div>
+            <details>
+              <summary>GitHub device authorization</summary>
+              <div class="tool-body">
+                <label for="git-client"
+                  >GitHub OAuth app client ID (device flow enabled)</label
+                ><input id="git-client" /><button class="light" id="git-device">
+                  Get sign-in code
+                </button>
+                <p id="device-code"></p>
+                <button class="light" id="device-verify" hidden>
+                  Open GitHub verification</button
+                ><button class="light" id="device-cancel" hidden>
+                  Cancel authorization
+                </button>
+              </div>
+            </details>
+            <label for="git-branch">Branch name</label><input id="git-branch" />
+            <div class="actions tool-actions" id="git-actions"></div>
+            <label for="git-files"
+              >Files to commit (one project-relative path per line)</label
+            ><textarea rows="2" id="git-files"></textarea>
+            <label for="git-message">Commit message</label
+            ><input id="git-message" /><button class="light" id="git-commit">
+              Commit selected files
+            </button>
+            <pre id="git-output" class="tool-output" role="status"></pre>
+          </div>
+        </details>
+        <details class="panel tool-body">
+          <summary>Search project files</summary>
+          <div class="tool-body">
+            <input
+              id="project-query"
+              aria-label="Text to find in project"
+            /><button class="light" id="project-search">Find in project</button>
+            <div id="search-results"></div>
+          </div>
+        </details>
         <div id="studio-status" role="status"></div>
         <div class="studio-grid">
           <section class="panel studio-explorer">
@@ -260,6 +379,21 @@
               <label for="source" id="source-caption"
                 >JavaScript scratchpad</label
               >
+              <label
+                ><input id="enhanced-toggle" type="checkbox" /> Code editor with
+                highlighting and completion</label
+              >
+              <div id="enhanced-source" hidden></div>
+              <div class="actions tool-actions">
+                <button class="light" id="lsp-start">
+                  Connect language server</button
+                ><button class="light" id="lsp-stop" hidden>Disconnect</button
+                ><button class="light" id="lsp-format" hidden>
+                  Format document
+                </button>
+              </div>
+              <span id="lsp-status" role="status"></span>
+              <pre id="lsp-notes" class="tool-output"></pre>
               <textarea id="source" rows="14" spellcheck="false" wrap="off">
 const attendees = ["Ada", "Lin"];
 const count = attendees.length;
@@ -294,6 +428,112 @@ console.log(count);</textarea>
             </div>
           </section>
         </div>
+        <section class="panel">
+          <div class="panel-head"><h2>Run and build</h2></div>
+          <div class="tool-body">
+            <label for="dev-target">Execution environment</label
+            ><select id="dev-target"></select>
+            <label for="dev-runtime">Runtime</label
+            ><select id="dev-runtime"></select>
+            <div class="actions tool-actions">
+              <button class="solid" id="dev-run">Run saved file</button
+              ><button class="light" id="dev-stop" hidden>
+                Cancel operation
+              </button>
+            </div>
+            <p id="dev-status" role="status"></p>
+            <pre id="dev-output" class="tool-output"></pre>
+            <details>
+              <summary>Container environments</summary>
+              <div class="tool-body">
+                <p>
+                  Creating an environment and running a saved file copy project
+                  files into the container. Saved project files overwrite
+                  matching container files. Hidden files, linked files,
+                  credential file extensions and common build folders are
+                  excluded. Changes made inside the container stay there.
+                  Stopping saves a snapshot.
+                </p>
+                <label for="env-image">Installed image</label
+                ><select id="env-image"></select>
+                <div class="actions tool-actions">
+                  <label
+                    >Memory (MiB)
+                    <input
+                      id="env-ram"
+                      type="number"
+                      min="128"
+                      max="8192"
+                      value="512" /></label
+                  ><label
+                    >CPUs
+                    <input
+                      id="env-cpu"
+                      type="number"
+                      min="0.25"
+                      max="8"
+                      step="0.25"
+                      value="1"
+                  /></label>
+                </div>
+                <label
+                  ><input type="checkbox" id="env-network" /> Allow outbound
+                  network access</label
+                >
+                <label for="env-vars"
+                  >Environment variables (KEY=value, one per line)</label
+                ><textarea id="env-vars" rows="2"></textarea>
+                <button class="light" id="env-create">
+                  Create container from project
+                </button>
+                <div id="env-list"></div>
+              </div>
+            </details>
+          </div>
+        </section>
+        <details class="panel tool-body">
+          <summary>Terminals</summary>
+          <div class="tool-body">
+            <label for="term-shell">Shell profile</label
+            ><select id="term-shell">
+              <option>bash</option>
+              <option>sh</option>
+              <option>zsh</option>
+              <option>pwsh</option>
+              <option>powershell</option>
+              <option>cmd</option>
+            </select>
+            <div class="actions tool-actions">
+              <button class="light" id="term-start">
+                Open terminal in selected environment</button
+              ><label
+                >Theme
+                <select id="term-theme">
+                  <option>Dark</option>
+                  <option>Light</option>
+                  <option>Amber</option>
+                </select></label
+              ><label
+                >Font
+                <select id="term-font">
+                  <option>monospace</option>
+                  <option>Consolas</option>
+                  <option>Menlo</option>
+                  <option>Courier New</option>
+                </select></label
+              ><label
+                >Font size
+                <input
+                  id="term-size"
+                  type="number"
+                  min="10"
+                  max="28"
+                  value="13"
+              /></label>
+            </div>
+            <div id="term-sessions"></div>
+          </div>
+        </details>
         <details id="project-tasks" class="panel tool-body" hidden>
           <summary>Project tasks</summary>
           <label for="task-choice">npm task</label
@@ -390,9 +630,38 @@ console.log(count);</textarea>
           </div>
         </section>
       </section>
+      <section id="tools" class="view" hidden>
+        <div class="heading studio-heading">
+          <h1>Tools &amp; Downloads</h1>
+          <button class="light" id="probe-tools">Check installed tools</button>
+        </div>
+        <div class="panel tool-body">
+          <label for="tool-query">Search the catalog</label
+          ><input
+            type="search"
+            id="tool-query"
+            placeholder="Language, tool or publisher"
+          />
+          <label for="catalog-item">Tool</label
+          ><select id="catalog-item"></select>
+          <div id="tool-description"></div>
+          <div id="tool-actions" class="actions tool-actions"></div>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><h2>Installation activity</h2></div>
+          <div class="tool-body">
+            <div id="installation-progress" role="status"></div>
+            <button class="light" id="cancel-install" hidden>
+              Cancel operation
+            </button>
+            <pre id="installation-log" class="tool-output"></pre>
+            <div id="tool-history"></div>
+          </div>
+        </section>
+      </section>
       <section id="security" class="view" hidden>
         <div class="heading studio-heading">
-          <h1>Network &amp; security</h1>
+          <h1>Security</h1>
           <button class="light" data-nav="activity">Activity log</button>
         </div>
         <div class="security-grid">
@@ -423,6 +692,13 @@ console.log(count);</textarea>
                 Inspect address locally
               </button>
               <p id="link-result" class="check-result" role="status"></p>
+              <button class="light" id="inspect-https">
+                Inspect HTTPS connection and headers
+              </button>
+              <small
+                >Contacts the address and follows up to five HTTPS destinations.
+                The request includes the URL path and query.</small
+              >
               <button class="light" id="check-domain" disabled>
                 Check domain with VirusTotal</button
               ><small
@@ -452,6 +728,14 @@ console.log(count);</textarea>
                 </button>
               </div>
               <p id="net-tools"></p>
+              <label for="diagnostic-host">Authorized diagnostic target</label
+              ><input id="diagnostic-host" value="localhost" />
+              <select id="diagnostic-kind" aria-label="Network diagnostic">
+                <option value="dns">Resolve DNS</option>
+                <option value="ping">Ping</option>
+                <option value="route">Traceroute</option>
+              </select>
+              <button class="light" id="diagnostic-run">Run diagnostic</button>
               <pre id="net-interfaces" class="tool-output"></pre>
               <p id="net-result" class="check-result" role="status"></p>
             </div>
@@ -468,6 +752,46 @@ console.log(count);</textarea>
               <input id="report-filter" type="search" disabled />
               <p id="report-name" role="status"></p>
               <pre id="report-results" class="tool-output"></pre>
+              <details>
+                <summary>Read alerts from a monitoring service</summary>
+                <div class="tool-body">
+                  <select id="monitor-type" aria-label="Service">
+                    <option value="elastic">Elasticsearch · API key</option>
+                    <option value="splunk">Splunk · bearer token</option>
+                    <option value="wazuh">
+                      Wazuh indexer · Basic credential (base64)
+                    </option>
+                  </select>
+                  <input
+                    id="monitor-origin"
+                    aria-label="HTTPS service origin"
+                    placeholder="https://monitor.example.org:9200"
+                  />
+                  <input
+                    id="monitor-token"
+                    type="password"
+                    aria-label="Read-only service credential"
+                    autocomplete="off"
+                  />
+                  <button class="light" id="monitor-fetch">
+                    Read latest alerts
+                  </button>
+                </div>
+              </details>
+              <details>
+                <summary>Security history and blocklists</summary>
+                <div class="tool-body">
+                  <button class="light" id="import-hashes">
+                    Import trusted SHA-256 blocklist</button
+                  ><button class="light" id="import-urls">
+                    Import malicious URL list</button
+                  ><button class="light" id="show-history">View history</button
+                  ><button class="light" id="export-history">
+                    Export history
+                  </button>
+                  <pre id="security-history" class="tool-output"></pre>
+                </div>
+              </details>
             </div>
           </section>
         </div>

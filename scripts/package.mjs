@@ -55,7 +55,11 @@ exec(process.execPath, ["scripts/build-server.mjs", os, arch]);
 const mac = os === "darwin",
   win = os === "win32",
   platform = { win32: "Windows", darwin: "macOS", linux: "Linux" }[os];
-const root = { darwin: "Unsocial Network.app/Contents/", win32: "Unsocial Network/", linux: "unsocial-network/" }[os];
+const root = {
+  darwin: "Unsocial Network.app/Contents/",
+  win32: "Unsocial Network/",
+  linux: "unsocial-network/",
+}[os];
 const appRoot = root + (mac ? "Resources/app/" : "resources/app/");
 const dist = "dist",
   filename =
@@ -108,8 +112,17 @@ async function tree(src, to) {
   }
 }
 await tree("desktop", appRoot + "desktop/");
-await tree("node_modules/ws", appRoot + "node_modules/ws/");
-for (const dep of ["yauzl", "pend"]) await tree("node_modules/" + dep, appRoot + "node_modules/" + dep + "/");
+const packedModules = new Set();
+async function addModule(name) {
+  if (packedModules.has(name)) return;
+  packedModules.add(name);
+  const src = path.join("node_modules", name);
+  await tree(src, appRoot + "node_modules/" + name + "/");
+  const meta = JSON.parse(await fsp.readFile(path.join(src, "package.json")));
+  for (const dependency of Object.keys(meta.dependencies || {}))
+    await addModule(dependency);
+}
+for (const dep of ["ws", "yauzl", "tar"]) await addModule(dep);
 const goRoot = execFileSync("go", ["env", "GOROOT"], {
   encoding: "utf8",
 }).trim();
@@ -177,12 +190,18 @@ if (mac) {
   const plist =
     '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleName</key><string>Unsocial Network</string><key>CFBundleDisplayName</key><string>Unsocial Network</string><key>CFBundleIdentifier</key><string>network.unsocial.desktop</string><key>CFBundleExecutable</key><string>UnsocialNetwork</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>' +
     packageInfo.version +
-    "</string><key>CFBundleVersion</key><string>" + bundleVersion + "</string><key>NSHighResolutionCapable</key><true/></dict></plist>";
+    "</string><key>CFBundleVersion</key><string>" +
+    bundleVersion +
+    "</string><key>NSHighResolutionCapable</key><true/></dict></plist>";
   zip.addBuffer(Buffer.from(plist), root + "Info.plist", options());
 }
 zip.addFile("README.md", mac ? "Read me.md" : root + "Read me.md", options());
 if (os === "linux")
-  zip.addFile("packaging/linux/unsocial-network.apparmor", root + "unsocial-network.apparmor", options());
+  zip.addFile(
+    "packaging/linux/unsocial-network.apparmor",
+    root + "unsocial-network.apparmor",
+    options(),
+  );
 zip.end();
 await done;
 runtime.close();

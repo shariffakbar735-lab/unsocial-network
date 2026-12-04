@@ -26,6 +26,7 @@ const { Transfers, publicJob } = require("./transfers.cjs");
 const { ethernet } = require("./ethernet.cjs");
 const { openSite, openProjectPreview } = require("./site-viewer.cjs");
 const { createEditor } = require("./editor.cjs");
+const { createPlatform } = require("./platform.cjs");
 const { createSecurity } = require("./security.cjs");
 const { createAI } = require("./local-ai.cjs");
 const { createScratchpad } = require("./scratchpad.cjs");
@@ -71,6 +72,7 @@ function start() {
   );
   const activity = [],
     sessions = new Map();
+  const discovery = require("./discovery.cjs").createDiscovery(notify);
   let data = {
     rooms: [],
     jobs: [],
@@ -117,6 +119,22 @@ function start() {
       .filter((a) => a && a.family === "IPv4" && !a.internal)
       .map((a) => a.address);
   }
+  const platform = createPlatform({
+    base: profile,
+    current: editor.current,
+    appMetrics: () => app.getAppMetrics(),
+    notify: () => emitTool("platform-change", true),
+    authorize: async (message) =>
+      (
+        await dialog.showMessageBox(win, {
+          type: "question",
+          message,
+          buttons: ["Cancel", "Allow on this computer"],
+          defaultId: 0,
+          cancelId: 0,
+        })
+      ).response === 1,
+  });
   async function refreshEthernet() {
     let ports;
     try {
@@ -161,11 +179,15 @@ function start() {
         hosted: r.hosted,
         origin: r.origin,
         connection: sessions.get(r.Room)?.connection ?? "Offline",
+        peers: (sessions.get(r.Room)?.view.Members || [])
+          .filter((m) => m.Online && m.ID !== r.Member)
+          .map((m) => m.Name),
       })),
       jobs: data.jobs.map(publicJob),
       activity,
       ips: localIPs(),
       ethernet: ethernetPorts,
+      discovery: discovery.read(),
       ethernetError,
       hostPort,
       hostStopping: stopping,
@@ -483,10 +505,19 @@ function start() {
       );
       const result = join
         ? await conn.request("POST", "/rooms/" + server.room + "/join", {
-            json: { Invite: server.key, Display: display },
+            json: {
+              Invite: server.key,
+              Display: display,
+              ...(input.password ? { Password: input.password } : {}),
+            },
           })
         : await conn.request("POST", "/rooms", {
-            json: { Name: input.name, Display: display },
+            json: {
+              Name: input.name,
+              Display: display,
+              ...(input.password ? { Password: input.password } : {}),
+              ...(input.readonly ? { ReadOnlyGuests: true } : {}),
+            },
           });
       if (
         !/^[0-9a-f]{24}$/.test(result.Room) ||
@@ -514,6 +545,14 @@ function start() {
   }
   async function act(name, payload) {
     switch (name) {
+      case "discovery":
+        if (payload === true) await discovery.enable();
+        else discovery.close();
+        return;
+      case "githubVerification":
+        return shell.openExternal("https://github.com/login/device");
+      case "platform":
+        return platform.dispatch(payload.action, payload.args);
       case "security":
         return security.dispatch(payload.action, payload.args);
       case "editor":
@@ -565,7 +604,7 @@ function start() {
         return;
       case "copyMessage": {
         const message = active?.view.Events.find(
-          (e) => e.Seq === payload && e.Kind === "chat",
+          (e) => e.Seq === payload && ["chat", "direct"].includes(e.Kind),
         );
         if (!message) throw Error("Message is unavailable.");
         clipboard.writeText(message.Text);
@@ -614,7 +653,11 @@ function start() {
       case "chat":
         if (!active) throw Error("Open a room first.");
         return active.conn.request("POST", "/rooms/" + active.Room + "/chat", {
-          json: { Text: payload.text, Key: payload.key },
+          json: {
+            Text: payload.text,
+            Key: payload.key,
+            ...(payload.to ? { To: payload.to } : {}),
+          },
         });
       case "leave": {
         if (!active) return;
@@ -724,6 +767,7 @@ function start() {
         }
       }
       queue = new Transfers({
+        inspect: security.scan,
         jobs: data.jobs,
         session,
         folder: () => data.folder,
@@ -814,6 +858,8 @@ function start() {
     if (quitting) return;
     quitting = true;
     editor.cancel();
+    discovery.close();
+    platform.shutdown();
     ai.cancel();
     scratchpad.stop();
     clearTimeout(ethernetTimer);

@@ -34,7 +34,10 @@ func (s *service) offer(w http.ResponseWriter, r *http.Request) error {
 		return fail(400, "Invalid filename, size or integrity metadata")
 	}
 	var f fileRec
-	e := s.change(r, true, func(b *bolt.Bucket, _ room, m member) error {
+	e := s.change(r, true, func(b *bolt.Bucket, room room, m member) error {
+		if room.ReadOnlyGuests && room.Owner != m.ID {
+			return fail(403, "Room guests have read-only access")
+		}
 		d := sub(b, "dedup")
 		k := "file" + m.ID + in.Key
 		if id := d.Get([]byte(k)); id != nil {

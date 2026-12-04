@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/pbkdf2"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,7 +125,10 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) error {
 	if subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(s.admin)) != 1 {
 		return denied
 	}
-	var in struct{ Name, Display string }
+	var in struct {
+		Name, Display, Password string
+		ReadOnlyGuests          bool
+	}
 	if e := decode(w, r, &in); e != nil {
 		return e
 	}
@@ -130,7 +136,18 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) error {
 		return fail(400, "Enter a room and display name")
 	}
 	invite := secret(32)
-	room := room{secret(12), strings.TrimSpace(in.Name), digest(invite), time.Now().Add(s.ttl).Unix()}
+	room := room{ID: secret(12), Name: strings.TrimSpace(in.Name), InviteHash: digest(invite), Expires: time.Now().Add(s.ttl).Unix(), ReadOnlyGuests: in.ReadOnlyGuests}
+	if in.Password != "" {
+		if len(in.Password) > 256 {
+			return fail(400, "Room password exceeds 256 bytes")
+		}
+		room.PasswordSalt = secret(16)
+		key, err := pbkdf2.Key(sha256.New, in.Password, []byte(room.PasswordSalt), 600000, 32)
+		if err != nil {
+			return err
+		}
+		room.PasswordHash = hex.EncodeToString(key)
+	}
 	var out credentials
 	e := s.db.Update(func(tx *bolt.Tx) error {
 		b, e := subRoot(tx).CreateBucket([]byte(room.ID))
@@ -146,7 +163,11 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		out, e = enroll(b, room, strings.TrimSpace(in.Display), invite)
-		return e
+		if e != nil {
+			return e
+		}
+		room.Owner = out.Member
+		return put(b, "meta", room)
 	})
 	if e != nil {
 		return e
@@ -157,12 +178,28 @@ func (s *service) join(w http.ResponseWriter, r *http.Request) error {
 	if !s.allow(r) {
 		return fail(429, "Too many attempts. Try again in a minute")
 	}
-	var in struct{ Invite, Display string }
+	var in struct{ Invite, Display, Password string }
 	if e := decode(w, r, &in); e != nil {
 		return e
 	}
 	if !label(in.Display, 80) {
 		return fail(400, "Enter a display name")
+	}
+	if len(in.Password) > 256 {
+		return denied
+	}
+	var record room
+	if err := s.db.View(func(tx *bolt.Tx) error { _, row, e := rr(tx, r.PathValue("room")); record = row; return e }); err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare([]byte(digest(in.Invite)), []byte(record.InviteHash)) != 1 {
+		return denied
+	}
+	if record.PasswordHash != "" {
+		key, err := pbkdf2.Key(sha256.New, in.Password, []byte(record.PasswordSalt), 600000, 32)
+		if err != nil || subtle.ConstantTimeCompare([]byte(hex.EncodeToString(key)), []byte(record.PasswordHash)) != 1 {
+			return fail(403, "Room password required or incorrect")
+		}
 	}
 	var out credentials
 	e := s.db.Update(func(tx *bolt.Tx) error {
@@ -200,7 +237,7 @@ func (s *service) leave(w http.ResponseWriter, r *http.Request) error {
 	return reply(w, true)
 }
 func (s *service) chat(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Text, Key string }
+	var in struct{ Text, Key, To string }
 	if e := decode(w, r, &in); e != nil {
 		return e
 	}
@@ -208,7 +245,13 @@ func (s *service) chat(w http.ResponseWriter, r *http.Request) error {
 		return fail(400, "Message or message identifier is invalid")
 	}
 	var out event
-	e := s.change(r, true, func(b *bolt.Bucket, _ room, m member) error {
+	e := s.change(r, true, func(b *bolt.Bucket, room room, m member) error {
+		if room.ReadOnlyGuests && m.ID != room.Owner {
+			return fail(403, "Room guests have read-only access")
+		}
+		if in.To != "" && (!validHex(in.To, 24) || sub(b, "members").Get([]byte(in.To)) == nil) {
+			return fail(400, "Direct message recipient unavailable")
+		}
 		d := sub(b, "dedup")
 		k := m.ID + in.Key
 		if v := d.Get([]byte(k)); v != nil {
@@ -218,6 +261,13 @@ func (s *service) chat(w http.ResponseWriter, r *http.Request) error {
 		out, e = addEvent(b, "chat", m, in.Text, "")
 		if e != nil {
 			return e
+		}
+		if in.To != "" {
+			out.To = in.To
+			out.Kind = "direct"
+			if e = put(sub(b, "events"), fmt.Sprintf("%020d", out.Seq), out); e != nil {
+				return e
+			}
 		}
 		return put(d, k, out)
 	})
@@ -282,8 +332,10 @@ func (s *service) readState(r *http.Request, after uint64, initial bool) (snapsh
 			if e := json.Unmarshal(v, &ev); e != nil {
 				return e
 			}
-			out.Events = append(out.Events, ev)
 			out.Cursor = ev.Seq
+			if ev.To == "" || ev.To == m.ID || ev.Member == m.ID {
+				out.Events = append(out.Events, ev)
+			}
 		}
 		return nil
 	})

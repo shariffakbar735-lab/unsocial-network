@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 · Desktop platform preview
+
+- Home brings room presence, transfers, development activity and system resources together. Communication adds optional room passwords, read-only guests, direct messages, LAN discovery and transfer pause.
+- Developer adds project templates, CodeMirror, language-server connections, Git operations, local terminals and native or container-based execution. Tools & Downloads can install a verified Go compiler or selected container images.
+- Security adds file and URL blocklists, nested archive inspection, optional YARA document checks, TLS diagnostics and read-only monitoring connectors. Downloads can continue while other files are being scanned.
+- See the [implementation and verification report](PLATFORM_IMPLEMENTATION.md) for test coverage, supported environments and remaining work.
+
 ## 0.1.6
 
 - Rooms groups the room directory, wired connections and transfers.

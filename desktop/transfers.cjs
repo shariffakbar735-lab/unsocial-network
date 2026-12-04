@@ -80,7 +80,10 @@ class Transfers {
     update,
     log = () => {},
     parallel = 2,
-    inspect = require("./file-safety.cjs").inspectFile,
+    inspect = (file, name, signal, mime) =>
+      require("./file-safety.cjs").inspectFile(file, name, signal, undefined, {
+        mime,
+      }),
   }) {
     Object.assign(this, {
       jobs,
@@ -93,6 +96,9 @@ class Transfers {
       inspect,
     });
     this.active = new Map();
+    this.postNetwork = new Set();
+    this.scans = 0;
+    this.scanWaiters = new Set();
     this.stopping = false;
     for (const j of jobs)
       if (!["complete", "cancelled", "failed", "held"].includes(j.status)) {
@@ -151,6 +157,7 @@ class Transfers {
       name: f.Name,
       size: f.Size,
       hash: f.Hash,
+      mime: f.Mime,
       dir,
       part: path.join(dir, ".unsocial-" + id() + ".part"),
     });
@@ -158,8 +165,9 @@ class Transfers {
   pump() {
     if (this.stopping) return;
     for (const j of this.jobs) {
-      if (this.active.size >= this.parallel) break;
+      if (this.active.size - this.postNetwork.size >= this.parallel) break;
       if (j.status !== "queued" || this.active.has(j.id)) continue;
+      if (j.kind === "download" && this.postNetwork.size >= 8) continue;
       const session = this.session(j.room);
       if (!session) continue;
       const ac = new AbortController();
@@ -170,10 +178,33 @@ class Transfers {
           j.error = e.message;
         })
         .finally(() => {
+          this.postNetwork.delete(j.id);
           this.active.delete(j.id);
           this.changed();
           this.pump();
         });
+    }
+  }
+  async scanFile(j, filename, signal) {
+    while (this.scans >= 2) {
+      signal.throwIfAborted();
+      await new Promise((resolve) => {
+        const wake = () => {
+          this.scanWaiters.delete(wake);
+          signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        this.scanWaiters.add(wake);
+        signal.addEventListener("abort", wake, { once: true });
+      });
+    }
+    signal.throwIfAborted();
+    this.scans++;
+    try {
+      return await this.inspect(filename, j.name, signal, j.mime);
+    } finally {
+      this.scans--;
+      this.scanWaiters.values().next().value?.();
     }
   }
   async run(j, session, signal) {
@@ -292,7 +323,7 @@ class Transfers {
         (await hashFile(j.publishPath, signal)) === j.hash
       ) {
         j.output = j.publishPath;
-        if (!j.safety) j.safety = await this.inspect(j.output, j.name, signal);
+        if (!j.safety) j.safety = await this.scanFile(j, j.output, signal);
         if (partial) await fsp.unlink(j.part);
         return;
       }
@@ -353,8 +384,10 @@ class Transfers {
     }
     signal.throwIfAborted();
     j.status = "scanning";
+    this.postNetwork.add(j.id);
     this.changed();
-    j.safety = await this.inspect(j.part, j.name, signal);
+    this.pump();
+    j.safety = await this.scanFile(j, j.part, signal);
     signal.throwIfAborted();
     if (j.safety.needsReview) {
       j.status = "held";
@@ -370,6 +403,7 @@ class Transfers {
       throw Error("Unexpected partial file.");
     if ((await hashFile(j.part, signal)) !== j.hash)
       throw Error("File changed after verification. Download it again.");
+    signal.throwIfAborted();
     j.output = await publish(j.part, j.dir, j.name, (candidate) => {
       j.publishPath = candidate;
       this.save();
@@ -388,6 +422,16 @@ class Transfers {
   async action(id, action) {
     const j = this.jobs.find((x) => x.id === id);
     if (!j) throw Error("Unknown transfer.");
+    if (
+      action === "pause" &&
+      ["queued", "uploading", "downloading", "hashing"].includes(j.status)
+    ) {
+      const active = this.active.get(id);
+      j.status = active ? "pausing" : "paused";
+      active?.abort();
+      this.changed();
+      return;
+    }
     if (["rescan", "release"].includes(action)) {
       if (
         j.kind !== "download" ||
@@ -402,11 +446,12 @@ class Transfers {
         throw Error("This file cannot be released.");
       const ac = new AbortController();
       this.active.set(id, ac);
+      this.postNetwork.add(id);
       try {
         if (action === "rescan") {
-          const result = await this.inspect(
+          const result = await this.scanFile(
+            j,
             j.status === "complete" ? j.output : j.part,
-            j.name,
             ac.signal,
           );
           if (
@@ -430,6 +475,7 @@ class Transfers {
           await this.cleanup(j, this.session(j.room));
           j.status = "cancelled";
         }
+        this.postNetwork.delete(id);
         this.active.delete(id);
         this.changed();
         this.pump();

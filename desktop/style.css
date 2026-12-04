@@ -223,6 +223,78 @@ div.row:has(.job-main) {
 .tool-output:empty {
   display: none;
 }
+#home .tool-body {
+  line-height: 1.5;
+}
+.chat-recipient {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.terminal-session {
+  padding: 0.75rem;
+  margin: 0.5rem 0;
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.terminal-session pre {
+  min-height: 4rem;
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: 0.75rem;
+  background: #182021;
+  color: #edf4ef;
+  font-family: var(--mono);
+}
+.terminal-session[data-theme="Light"] pre {
+  background: #f4f5ed;
+  color: #242b28;
+}
+.terminal-session[data-theme="Amber"] pre {
+  background: #201b12;
+  color: #ffdc90;
+}
+.terminal-session form {
+  display: flex;
+  gap: 6px;
+}
+.terminal-session input {
+  flex: 1;
+  min-width: 0;
+}
+#term-sessions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 8px;
+}
+#enhanced-source {
+  border: 1px solid var(--line);
+  max-width: 100%;
+  overflow: hidden;
+}
+#enhanced-source .cm-editor {
+  min-height: 14rem;
+  background: var(--white);
+  color: var(--ink);
+}
+#enhanced-source .cm-scroller {
+  max-height: 36rem;
+  overflow: auto;
+  font-family: var(--mono);
+}
+#tool-description,
+#git-output,
+#tool-history,
+#search-results {
+  overflow-wrap: anywhere;
+}
+#search-results {
+  max-height: 24rem;
+  overflow: auto;
+}
 #hardware-specs {
   display: grid;
   grid-template-columns: max-content 1fr;

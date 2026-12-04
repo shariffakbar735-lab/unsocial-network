@@ -12,6 +12,7 @@ await fs.mkdir(screens, { recursive: true });
 const apps = [],
   errors = [];
 async function launch(name) {
+  const started = performance.now();
   const profile = path.join(tmp, name);
   const args = process.env.UNSOCIAL_TEST_EXECUTABLE ? [] : [path.resolve(".")];
   const env = {
@@ -35,6 +36,18 @@ async function launch(name) {
   const w = await app.firstWindow();
   w.setDefaultTimeout(20000);
   w.on("pageerror", (e) => errors.push(e.message));
+  await w.getByRole("heading", { name: "Home", exact: true }).waitFor();
+  if (name === "host")
+    console.log(
+      "Home visible in " +
+        Math.round(performance.now() - started) +
+        " ms; main process RSS " +
+        Math.round(
+          (await app.evaluate(() => process.memoryUsage().rss)) / 1048576,
+        ) +
+        " MiB",
+    );
+  await w.locator("[data-nav=rooms]").click();
   await w.getByRole("heading", { name: "Room directory" }).waitFor();
   return { app, w };
 }
@@ -48,7 +61,64 @@ async function openSavedRoom(w, name) {
 }
 try {
   const h = await launch("host");
+  await h.w.locator("[data-nav=tools]").click();
+  await h.w.locator("#tool-query").fill("Go");
+  await h.w.locator("#catalog-item").selectOption("go");
+  await h.w.getByRole("button", { name: "Check native Go releases" }).waitFor();
   await h.w.locator("[data-nav=code]").click();
+  await h.app.evaluate(
+    ({ dialog }, folder) => {
+      const original = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => {
+        dialog.showSaveDialog = original;
+        return { canceled: false, filePath: folder };
+      };
+    },
+    path.join(tmp, "editor-project"),
+  );
+  await h.w.locator("#project-template").selectOption("node");
+  await h.w.locator("#new-project").click();
+  await h.w
+    .locator("#project-tree")
+    .getByRole("button", { name: "main.js" })
+    .click();
+  const cm = h.w.locator("#enhanced-source .cm-content");
+  await cm.fill('console.log("saved from the editor")');
+  await h.w.locator("#save-file").click();
+  await h.w.locator("#studio-status").getByText("Saved main.js").waitFor();
+  assert.match(
+    await fs.readFile(path.join(tmp, "editor-project", "main.js"), "utf8"),
+    /saved from the editor/,
+  );
+  await h.app.evaluate(({ dialog }) => {
+    const original = dialog.showMessageBox;
+    dialog.showMessageBox = async () => {
+      dialog.showMessageBox = original;
+      return { response: 1 };
+    };
+  });
+  await h.w.getByText("Terminals", { exact: true }).click();
+  await h.w
+    .locator("#term-shell")
+    .selectOption(process.platform === "win32" ? "cmd" : "sh");
+  await h.w.locator("#term-start").click();
+  const terminal = h.w.locator("#term-sessions .terminal-session");
+  await terminal
+    .getByLabel("Terminal command")
+    .fill("echo UNSOCIAL_TERMINAL_OK");
+  await terminal.getByRole("button", { name: "Send" }).click();
+  await terminal
+    .locator("pre")
+    .filter({ hasText: "UNSOCIAL_TERMINAL_OK" })
+    .waitFor();
+  await h.w.locator("#term-theme").selectOption("Amber");
+  assert.equal(await terminal.getAttribute("data-theme"), "Amber");
+  await terminal.getByRole("button", { name: "Close", exact: true }).click();
+  await h.w
+    .locator("#file-tabs")
+    .getByRole("button", { name: "Scratchpad" })
+    .click();
+  await h.w.locator("#enhanced-toggle").uncheck();
   await h.w.locator("#compile-code").click();
   await h.w
     .locator("#code-status")

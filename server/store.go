@@ -23,8 +23,10 @@ const chunkLimit = 4 << 20
 const pageSize = 150
 
 type room struct {
-	ID, Name, InviteHash string
-	Expires              int64
+	ID, Name, InviteHash              string
+	Expires                           int64
+	PasswordSalt, PasswordHash, Owner string
+	ReadOnlyGuests                    bool
 }
 type member struct{ ID, Name, TokenHash string }
 type participant struct {
@@ -35,6 +37,7 @@ type event struct {
 	Seq                              uint64
 	Kind, Sender, Member, Text, File string
 	Time                             int64
+	To                               string `json:",omitempty"`
 }
 type fileRec struct {
 	ID, Name, Mime, Hash, Sender, Member string
@@ -158,7 +161,7 @@ func addEvent(b *bolt.Bucket, kind string, m member, msg, id string) (event, err
 	if e != nil {
 		return event{}, e
 	}
-	row := event{seq, kind, m.Name, m.ID, msg, id, time.Now().UnixMilli()}
+	row := event{Seq: seq, Kind: kind, Sender: m.Name, Member: m.ID, Text: msg, File: id, Time: time.Now().UnixMilli()}
 	return row, put(events, fmt.Sprintf("%020d", seq), row)
 }
 func auth(b *bolt.Bucket, token string) (member, error) {

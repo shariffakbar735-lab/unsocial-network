@@ -12,6 +12,7 @@ let state,
   modalAddress = "",
   modalRoom;
 const drafts = new Map();
+const recipients = new Map();
 const pendingMessages = new Set();
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -96,16 +97,19 @@ function nav(p) {
     b.setAttribute("aria-current", b.dataset.nav === p ? "page" : "false");
   }
   $("crumb").textContent = {
+    home: "Home",
+    tools: "Tools & Downloads",
     rooms: state?.room?.Name || "Rooms",
     ethernet: "Ethernet",
     transfers: "Transfers",
     activity: "Activity",
-    code: "Development",
-    security: "Network & security",
+    code: "Developer",
+    security: "Security",
     settings: "Settings",
   }[p];
   if (p === "code") window.dispatchEvent(new Event("enter-editor"));
   if (p === "security") window.dispatchEvent(new Event("enter-security"));
+  window.dispatchEvent(new Event("platform-page"));
 }
 async function showDirectory() {
   await api.directory();
@@ -114,6 +118,8 @@ async function showDirectory() {
   window.scrollTo(0, 0);
 }
 $("room-directory-tab").onclick = () => run(showDirectory);
+$("discovery-toggle").onclick = () =>
+  run(() => api.discovery(state.discovery.status === "Off"));
 document.querySelectorAll("[data-nav]").forEach((b) => {
   b.onclick = () =>
     b.dataset.nav === "rooms" ? run(showDirectory) : nav(b.dataset.nav);
@@ -147,6 +153,8 @@ function jobList(jobs) {
       p.setAttribute("aria-label", j.name + " progress");
       main.append(p);
       wrap.append(button("Cancel", () => api.transfer(j.id, "cancel")));
+      if (["queued", "hashing", "uploading", "downloading"].includes(j.status))
+        wrap.append(button("Pause", () => api.transfer(j.id, "pause")));
     }
     if (j.error) main.append(el("span", j.error, "error"));
     if (["failed", "paused"].includes(j.status))
@@ -196,6 +204,16 @@ function jobList(jobs) {
 }
 function render(s) {
   state = s;
+  const discover = s.discovery || { status: "Off", peers: [] };
+  $("discovery-status").textContent = discover.status;
+  $("discovery-toggle").textContent =
+    discover.status === "Off" ? "Enable LAN discovery" : "Stop discovery";
+  $("discovery-peers").replaceChildren(
+    ...discover.peers.map((d) =>
+      row(d.name, d.address + " · advertised device"),
+    ),
+  );
+  window.dispatchEvent(new Event("room-state"));
   const r = s.room;
   const portsKey = JSON.stringify([s.ethernet, s.ethernetError]);
   if (portsKey !== wiredSignature) {
@@ -310,6 +328,23 @@ function render(s) {
     lastRoom = r.Room;
   }
   $("room-name").textContent = r.Name;
+  const recipient = $("chat-recipient"),
+    chosen = recipients.get(r.Room) || "",
+    others = r.Members.filter((m) => m.ID !== s.member);
+  const choices = [
+    ["", "Everyone in room"],
+    ...others.map((m) => [m.ID, "Direct · " + m.Name]),
+  ];
+  if (chosen && !choices.some((c) => c[0] === chosen))
+    choices.push([chosen, "Recipient left · choose another"]);
+  const choiceKey = JSON.stringify(choices);
+  if (recipient.dataset.choices !== choiceKey) {
+    recipient.replaceChildren(
+      ...choices.map(([id, name]) => new Option(name, id)),
+    );
+    recipient.dataset.choices = choiceKey;
+  }
+  recipient.value = chosen;
   $("room-id").textContent = "ID " + r.Room;
   $("chat-form").querySelector("button").disabled = pendingMessages.has(r.Room);
   $("status").textContent = s.connection;
@@ -322,7 +357,7 @@ function render(s) {
   $("site-status").textContent = r.Site
     ? "Available to members of this room."
     : "Share a static website with this room. Choose its published folder containing index.html.";
-  const msgs = r.Events.filter((e) => e.Kind === "chat"),
+  const msgs = r.Events.filter((e) => ["chat", "direct"].includes(e.Kind)),
     signature = r.Room + ":" + (msgs.at(-1)?.Seq || 0);
   if (signature !== lastChat) {
     lastChat = signature;
@@ -346,6 +381,18 @@ function render(s) {
             group.append(words, copy);
             line.append(group);
             item.append(el("b", m.Sender), el("time", time(m.Time)), line);
+            if (m.Kind === "direct")
+              item.prepend(
+                el(
+                  "small",
+                  "Direct to " +
+                    (m.To === s.member
+                      ? "you"
+                      : r.Members.find((member) => member.ID === m.To)?.Name ||
+                        "former member") +
+                    " · ",
+                ),
+              );
             for (const link of new Set(
               (m.Text.match(/https?:\/\/[^\s<>"']+/gi) || []).slice(0, 8),
             )) {
@@ -402,7 +449,7 @@ api
   .state()
   .then(render)
   .catch((e) => notify(cleanError(e)));
-nav("rooms");
+nav("home");
 function field(name, label, type = "text", value = "") {
   const l = el("label", label),
     i = el(type === "textarea" ? "textarea" : "input");
@@ -432,6 +479,8 @@ function openModal(type, address = "") {
   if (type === "create") {
     f.append(
       field("name", "Room name"),
+      field("password", "Room password (optional)", "password"),
+      field("readonly", "Guests can only read and download", "checkbox", "yes"),
       field("display", "Your display name", "text", state.display),
       el(
         "p",
@@ -467,6 +516,7 @@ function openModal(type, address = "") {
   } else if (type === "join") {
     f.append(
       field("invite", "Room invitation", "textarea"),
+      field("password", "Room password (if required)", "password"),
       field("display", "Your display name", "text", state.display),
       el(
         "p",
@@ -546,6 +596,11 @@ $("theme").onchange = () => {
 $("chat-text").oninput = (e) => {
   if (state.room) drafts.set(state.room.Room, { text: e.target.value });
 };
+$("chat-recipient").onchange = () => {
+  if (!state.room) return;
+  recipients.set(state.room.Room, $("chat-recipient").value);
+  drafts.set(state.room.Room, { text: $("chat-text").value });
+};
 $("chat-form").onsubmit = async (e) => {
   e.preventDefault();
   const input = $("chat-text"),
@@ -559,7 +614,7 @@ $("chat-form").onsubmit = async (e) => {
   pendingMessages.add(room);
   b.disabled = true;
   try {
-    await api.chat(text, draft.key, room);
+    await api.chat(text, draft.key, room, recipients.get(room) || "");
     if (drafts.get(room) === draft) {
       drafts.delete(room);
       if (state.room?.Room === room) input.value = "";

@@ -57,6 +57,15 @@
       }),
     );
     $("source-caption").textContent = active || "JavaScript scratchpad";
+    window.dispatchEvent(
+      new CustomEvent("editor-document", {
+        detail: {
+          path: active,
+          project: info.project,
+          dirty: !!tab && dirty(tab),
+        },
+      }),
+    );
     $("save-file").disabled = !tab || !dirty(tab);
     $("close-file").disabled = !tab;
     $("preview-project").disabled = !info.project;
@@ -70,6 +79,7 @@
     if (debugBusy) throw Error("Stop the debugger before switching files.");
     active = name;
     $("source").value = tabs.get(name)?.text ?? scratch;
+    window.dispatchEvent(new Event("editor-selected"));
     displayFiles();
   }
   function receive(file, focus = true) {
@@ -203,6 +213,11 @@
     }
     $("project-name").textContent = info.project?.name || "Scratchpad";
     $("project-path").textContent = info.project?.root || "";
+    $("project-manifests").textContent = info.project?.manifests?.length
+      ? "Dependency manifests · " + info.project.manifests.join(", ")
+      : "";
+    const recent = await call("recent");
+    $("recent-project").replaceChildren(...recent.map((p) => new Option(p, p)));
     accountStatus();
     displayFiles();
     providerUI();
@@ -216,7 +231,10 @@
     bind(id, async () => {
       await initial;
       if (maySwitch()) {
-        const next = await call(action);
+        const next = await call(
+          action,
+          action === "new" ? { template: $("project-template").value } : {},
+        );
         if (next) {
           await showProject(next);
           if (action === "sandbox") await openFile("index.html");
@@ -229,6 +247,127 @@
       }
     });
   bind("tree-refresh", refreshFiles);
+  bind("recent-open", async () => {
+    if (maySwitch() && $("recent-project").value)
+      await showProject(
+        await call("reopen", { root: $("recent-project").value }),
+      );
+  });
+  bind("git-clone", async () => {
+    if (maySwitch())
+      await showProject(
+        await call("clone", { source: $("git-source").value.trim() }),
+      );
+  });
+  for (const [id, mine] of [
+    ["github-search", false],
+    ["github-mine", true],
+  ])
+    bind(id, async () => {
+      const result = await call("browseRepos", {
+        query: $("git-search").value,
+        mine,
+      });
+      $("github-results").replaceChildren(
+        ...result.map((r) =>
+          button(r.name + (r.private ? " · private" : ""), () => {
+            $("git-source").value = r.name;
+          }),
+        ),
+      );
+      $("git-output").textContent = result.length + " repositories.";
+    });
+  for (const kind of ["readme", "issues", "pulls"])
+    bind("git-" + kind, async () => {
+      $("git-output").textContent = await call("repoInfo", {
+        source: $("git-source").value,
+        kind,
+      });
+    });
+  bind("git-create", async () => {
+    const name = $("git-source").value.trim();
+    if (!confirm("Create the private GitHub repository " + name + "?")) return;
+    $("git-source").value = await call("createRepo", { name, private: true });
+  });
+  for (const op of [
+    "status",
+    "diff",
+    "branches",
+    "branch",
+    "switch",
+    "pull",
+    "push",
+  ])
+    $("git-actions").append(
+      button(op === "branch" ? "New branch" : op, async () => {
+        $("git-output").textContent = await call("git", {
+          op,
+          branch: $("git-branch").value,
+        });
+        await refreshFiles();
+      }),
+    );
+  bind("git-commit", async () => {
+    $("git-output").textContent = await call("git", {
+      op: "commit",
+      message: $("git-message").value,
+      files: $("git-files").value.split(/\r?\n/).filter(Boolean),
+    });
+  });
+  let deviceTimer;
+  function endDevice() {
+    clearTimeout(deviceTimer);
+    $("device-cancel").hidden = $("device-verify").hidden = true;
+    $("git-device").disabled = false;
+  }
+  bind("git-device", async () => {
+    const out = await call("deviceStart", {
+      client: $("git-client").value.trim(),
+    });
+    $("git-device").disabled = true;
+    $("device-cancel").hidden = $("device-verify").hidden = false;
+    $("device-code").textContent =
+      "Enter " +
+      out.code +
+      " at github.com/login/device. GitHub will show the requested repository permissions.";
+    async function poll() {
+      try {
+        const next = await call("devicePoll");
+        if (next) {
+          info = next;
+          accountStatus();
+          $("device-code").textContent = "Connected as " + info.githubLogin;
+          endDevice();
+        } else deviceTimer = setTimeout(poll, 5000);
+      } catch (e) {
+        $("device-code").textContent = cleanError(e);
+        endDevice();
+      }
+    }
+    deviceTimer = setTimeout(poll, 5000);
+  });
+  bind("device-verify", () => api.githubVerification());
+  bind("device-cancel", async () => {
+    await call("deviceCancel");
+    endDevice();
+    $("device-code").textContent = "Cancelled.";
+  });
+  bind("project-search", async () => {
+    const r = await call("search", { query: $("project-query").value });
+    $("search-results").replaceChildren(
+      el(
+        "p",
+        r.hits.length +
+          " matches" +
+          (r.limited ? " (search limit reached)" : ""),
+      ),
+      ...r.hits.map((h) =>
+        button(h.path + ":" + h.line + " · " + h.preview, () =>
+          openFile(h.path),
+        ),
+      ),
+    );
+  });
   function showTask() {
     const task = projectTasks.find((t) => t.key === $("task-choice").value);
     $("task-command").textContent = task?.command || "";

@@ -50,7 +50,19 @@
     $("checked-image").removeAttribute("src");
     $("inspect-result").textContent = [
       name,
+      safety.verdict || "",
+      safety.sha256 ? "SHA-256 " + safety.sha256 : "",
+      safety.signature || "",
+      new Date(safety.checked).toLocaleString(),
       safety.av.message,
+      safety.av.engine
+        ? safety.av.engine +
+          " · definitions " +
+          (safety.av.version || "unavailable")
+        : "",
+      safety.yara
+        ? "YARA · " + safety.yara.state + " · " + safety.yara.rules
+        : "",
       ...safety.flags,
       ...(safety.image?.notes || []),
     ].join("\n");
@@ -100,6 +112,7 @@
       report = await check("link", { url: $("inspect-url").value.trim() });
     if (v !== resultVersion) return;
     $("link-result").textContent = [
+      report.verdict,
       "Destination: " +
         (report.display || "(no hostname)") +
         (report.host !== report.display ? " (" + report.host + ")" : ""),
@@ -248,7 +261,7 @@
     reportRows =
       report.kind === "xml"
         ? xmlRows(report.text)
-        : report.kind === "capture"
+        : ["capture", "log"].includes(report.kind)
           ? report.text.trim().split(/\r?\n/)
           : jsonRows(report.text);
     reportName =
@@ -256,4 +269,63 @@
     $("report-filter").disabled = false;
     showReport();
   });
+  handle("inspect-https", "link-result", async () => {
+    const r = await check("https", { url: $("inspect-url").value });
+    $("link-result").textContent =
+      r.rows
+        .map((s) =>
+          [
+            s.host + " · HTTP " + s.status,
+            s.tls + " · certificate expires " + s.expires,
+            ...s.checks,
+          ].join("\n"),
+        )
+        .join("\n\n") + (r.complete ? "" : "\nRedirect limit reached.");
+  });
+  handle("diagnostic-run", "net-result", async () => {
+    $("net-result").textContent = await check("diagnostic", {
+      kind: $("diagnostic-kind").value,
+      host: $("diagnostic-host").value.trim(),
+    });
+  });
+  handle("monitor-fetch", "report-name", async () => {
+    const token = $("monitor-token").value;
+    $("monitor-token").value = "";
+    const txt = await check("alerts", {
+      type: $("monitor-type").value,
+      origin: $("monitor-origin").value,
+      token,
+    });
+    reportRows = jsonRows(txt);
+    reportName = "Monitoring service";
+    $("report-filter").value = "";
+    $("report-filter").disabled = false;
+    showReport();
+  });
+  handle("import-hashes", "security-history", async () => {
+    const n = await check("importHashes");
+    if (n !== null)
+      $("security-history").textContent = n + " SHA-256 entries loaded.";
+  });
+  handle("import-urls", "security-history", async () => {
+    const n = await check("importURLs");
+    if (n !== null)
+      $("security-history").textContent = n + " blocked addresses loaded.";
+  });
+  handle("show-history", "security-history", async () => {
+    $("security-history").textContent =
+      (await check("history"))
+        .map(
+          (r) =>
+            new Date(r.time).toLocaleString() +
+            " · " +
+            r.kind +
+            " · " +
+            r.subject +
+            " · " +
+            r.result,
+        )
+        .join("\n") || "No recorded assessments.";
+  });
+  handle("export-history", "security-history", () => check("exportHistory"));
 })();

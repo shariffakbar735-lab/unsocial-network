@@ -1,6 +1,12 @@
 # Unsocial Network privacy notice
 
-The other guy publishes Unsocial Network. This notice covers the desktop app through version 0.1.6. Updated December 3, 2026.
+The other guy publishes Unsocial Network. This notice covers the desktop app through version 0.1.7. Updated December 4, 2026.
+
+When enabled, LAN discovery announces your computer name, local IP address and a temporary identifier to devices on the same network. Direct messages are visible to the two participants and the room host. Room passwords are stored by the host as salted password hashes.
+
+Compiler installations contact the Go distribution service. Container downloads contact the selected publisher's registry through your local Docker engine. Creating or refreshing a container copies eligible project files to that engine. Managed runtime inventory, project folder paths, container metadata and snapshots are stored in your application's local profile. Opening a local terminal or running a project task gives that process your operating-system account permissions.
+
+GitHub authorization, repository searches, clones and writes contact GitHub upon request. The optional HTTPS inspection contacts the destination and redirect hosts. Monitoring queries send the credentials you supply to the selected HTTPS service. Imported blocklists stay local. Local file checks can use Microsoft Defender, ClamAV and YARA according to your system configuration. You can review the recorded filename or hostname, verdict and time in Security and choose to export that history.
 
 ## When you join a room
 

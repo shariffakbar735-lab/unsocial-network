@@ -1,4 +1,6 @@
 node_modules/
+desktop/editor-bundle.js
+desktop/editor-licenses.txt
 build/
 dist/
 artifacts/

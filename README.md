@@ -1,5 +1,7 @@
 # Unsocial Network
 
+Version 0.1.7 adds a desktop platform preview. Open **Communication** for rooms and transfers, **Developer** for projects and terminals, **Tools & Downloads** for compiler and container installations, and **Security** to inspect files, links and monitoring reports. The [implementation report](PLATFORM_IMPLEMENTATION.md) records which paths have been exercised on each platform.
+
 Unsocial Network is a desktop file exchange with invite-only rooms, presence and chat. Both participants install the client. One creates a room, copies its invitation and shares it privately. The other selects **Join room** and pastes it. Select or drop files, then choose **Download** on the receiving desktop. **Transfers** shows progress and verification. **Show in folder** opens the saved file's location.
 
 ## Desktop downloads

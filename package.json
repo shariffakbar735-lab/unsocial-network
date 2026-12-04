@@ -1,10 +1,14 @@
 {
   "name": "unsocial-network",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Private desktop rooms for file exchange and chat",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
+    "build:editor": "node scripts/build-editor.mjs",
+    "prestart": "node scripts/build-editor.mjs",
+    "pretest:desktop": "node scripts/build-editor.mjs",
+    "prepackage": "node scripts/build-editor.mjs",
     "start": "electron .",
     "build:server": "node scripts/build-server.mjs",
     "build:site": "node scripts/build-site.mjs",
@@ -14,12 +18,32 @@
     "package": "node scripts/package.mjs"
   },
   "dependencies": {
+    "tar": "8.1.0",
     "ws": "8.23.0",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/lang-css": "6.3.1",
+    "@codemirror/lang-html": "6.4.12",
+    "@codemirror/lang-java": "6.0.2",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/lang-rust": "6.0.2",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
     "@electron/osx-sign": "2.7.2",
+    "codemirror": "6.0.2",
     "electron": "45.4.1",
+    "esbuild": "0.28.2",
     "playwright-core": "1.65.1",
     "yazl": "3.3.1"
   }

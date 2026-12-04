@@ -13,7 +13,12 @@ async function installed(name) {
         Boolean,
       )
     : ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
-  const dirs = { clamscan: "ClamAV", tshark: "Wireshark", nmap: "Nmap" };
+  const dirs = {
+    clamscan: "ClamAV",
+    tshark: "Wireshark",
+    nmap: "Nmap",
+    yara: "YARA",
+  };
   for (const root of roots) {
     const file = win
       ? path.join(root, dirs[name], name + ".exe")
@@ -27,6 +32,74 @@ async function installed(name) {
       return file;
   }
   return null;
+}
+let definitionsCache;
+async function signatures(executable, mp) {
+  if (
+    definitionsCache?.file === executable &&
+    Date.now() < definitionsCache.expires
+  )
+    return definitionsCache.value;
+  const file = mp
+    ? path.join(
+        process.env.SystemRoot,
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe",
+      )
+    : executable;
+  const args = mp
+    ? [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(Get-MpComputerStatus).AntivirusSignatureVersion",
+      ]
+    : ["--version"];
+  const value = exec(file, args, {
+    windowsHide: true,
+    timeout: 8000,
+    maxBuffer: 4096,
+  }).then(
+    ({ stdout }) => stdout.trim().slice(0, 160) || "Unavailable",
+    () => "Unavailable",
+  );
+  definitionsCache = { file: executable, expires: Date.now() + 300000, value };
+  return value;
+}
+async function yaraIndicators(file, signal) {
+  const engine = await installed("yara");
+  if (!engine)
+    return {
+      state: "unavailable",
+      rules: "Document indicators v1",
+      matches: [],
+    };
+  try {
+    const { stdout } = await exec(
+      engine,
+      ["-a", "15", path.join(__dirname, "document-indicators.yar"), file],
+      { timeout: 20000, windowsHide: true, signal, maxBuffer: 16384 },
+    );
+    return {
+      state: "checked",
+      rules: "Document indicators v1",
+      matches: stdout
+        .split(/\r?\n/)
+        .map((line) => line.split(/\s+/)[0])
+        .filter((n) =>
+          ["PDF_Embedded_Attachment", "PDF_JavaScript_Action"].includes(n),
+        ),
+    };
+  } catch {
+    signal?.throwIfAborted();
+    return {
+      state: "incomplete",
+      rules: "Document indicators v1",
+      matches: [],
+    };
+  }
 }
 async function defender() {
   const base = path.join(
@@ -60,6 +133,7 @@ async function antivirus(file, signal) {
       state: "unavailable",
       message: "No supported antivirus engine found.",
     };
+  const version = await signatures(executable, mp);
   try {
     const { stdout } = await exec(
       executable,
@@ -71,11 +145,13 @@ async function antivirus(file, signal) {
     if (!mp && !/Scanned files:\s*[1-9]/i.test(stdout))
       return {
         engine,
+        version,
         state: "unavailable",
         message: "ClamAV did not confirm scanning this file.",
       };
     return {
       engine,
+      version,
       state: "clear",
       message: engine + " reported no detection.",
     };
@@ -84,6 +160,7 @@ async function antivirus(file, signal) {
     if ((mp && e.code === 2) || (!mp && e.code === 1))
       return {
         engine,
+        version,
         state: "blocked",
         message: mp
           ? "Defender detected a threat or could not clear this file."
@@ -91,6 +168,7 @@ async function antivirus(file, signal) {
       };
     return {
       engine,
+      version,
       state: "unavailable",
       message:
         engine +
@@ -188,17 +266,35 @@ function imageStructure(buf, name) {
     preview: !!end && width > 0 && height > 0 && width * height <= 16000000,
   };
 }
-async function inspectFile(file, name, signal, scan = antivirus) {
+async function inspectFile(file, name, signal, scan = antivirus, options = {}) {
   const stat = await fs.lstat(file);
   if (!stat.isFile()) throw Error("Choose a regular file.");
   let image = null;
-  const av = await scan(file, signal);
+  const content = await require("./content-inspection.cjs").contentInspection(
+    file,
+    name,
+    signal,
+    options,
+  );
+  const av = content.knownMalicious
+    ? {
+        state: "blocked",
+        engine: "Local SHA-256 blocklist",
+        message: "Exact match to a blocked file hash.",
+      }
+    : await scan(file, signal);
   if (av.state !== "blocked" && stat.size <= maxImage) {
     const ext = path.extname(name).toLowerCase();
     if ([".png", ".jpg", ".jpeg"].includes(ext))
       image = imageStructure(await fs.readFile(file), name);
   }
-  const flags = [];
+  const flags = [...content.flags];
+  const yara =
+    av.state === "blocked" ? null : await yaraIndicators(file, signal);
+  if (yara?.state === "incomplete")
+    flags.push("YARA could not finish its document checks.");
+  for (const match of yara?.matches || [])
+    flags.push("YARA indicator: " + match);
   if (
     /\.(?:exe|msi|scr|com|bat|cmd|ps1|vbs|js|jar|lnk|app|pkg|desktop|sh|hta)$/i.test(
       name,
@@ -212,7 +308,22 @@ async function inspectFile(file, name, signal, scan = antivirus) {
   if (!image && /\.(?:png|jpe?g|gif|webp|svg|bmp|tiff?|heic)$/i.test(name))
     flags.push("Image structure was not checked for this format or size.");
   return {
+    sha256: content.sha256,
+    signature: content.signature,
+    mime: content.mime,
+    archive: content.archive,
+    verdict:
+      av.state === "blocked"
+        ? content.knownMalicious || av.engine === "ClamAV"
+          ? "Malicious"
+          : "Blocked by scanner"
+        : av.state !== "clear"
+          ? "Scan incomplete"
+          : flags.length || image?.attention
+            ? "Suspicious"
+            : "Clean according to available checks",
     av,
+    yara,
     image,
     flags,
     checked: Date.now(),

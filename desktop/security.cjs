@@ -9,7 +9,15 @@ const exec = promisify(require("node:child_process").execFile);
 const { inspectFile, installed, maxImage } = require("./file-safety.cjs");
 const { hashFile } = require("./transfers.cjs");
 
-function inspectLink(raw) {
+function urlDigest(url) {
+  const canonical = new URL(url);
+  canonical.hash = "";
+  return require("node:crypto")
+    .createHash("sha256")
+    .update(canonical.href)
+    .digest("hex");
+}
+function inspectLink(raw, blocked = []) {
   if (typeof raw !== "string" || raw.length > 8192)
     throw Error("Enter a web link.");
   let url;
@@ -40,7 +48,20 @@ function inspectLink(raw) {
     !/\.(?:local|lan|localhost|internal|test|invalid|onion|home|arpa|example)$/.test(
       host,
     );
-  return { host, display: domainToUnicode(host), flags, publicDomain };
+  const listed = blocked.includes(urlDigest(url));
+  if (listed)
+    flags.push("Exact address matches the imported malicious URL list.");
+  return {
+    host,
+    display: domainToUnicode(host),
+    flags,
+    publicDomain,
+    verdict: listed
+      ? "Malicious"
+      : flags.length
+        ? "Suspicious"
+        : "Unable to verify",
+  };
 }
 async function reputation(raw, key, fetcher = fetch) {
   const { host, publicDomain } = inspectLink(raw);
@@ -171,6 +192,11 @@ function createSecurity({ dialog, window, settings, save, secure, job }) {
     return result.canceled ? null : result.filePaths[0];
   }
   async function dispatch(action, p = {}) {
+    if (action === "https")
+      return require("./diagnostics.cjs").inspectHTTPS(p.url);
+    if (action === "diagnostic")
+      return require("./diagnostics.cjs").networkCheck(p.kind, p.host);
+    if (action === "alerts") return require("./diagnostics.cjs").readAlerts(p);
     if (action === "info") {
       const interfaces = Object.entries(os.networkInterfaces()).flatMap(
         ([name, ips]) =>
@@ -193,7 +219,61 @@ function createSecurity({ dialog, window, settings, save, secure, job }) {
       save();
       return;
     }
-    if (action === "link") return inspectLink(p.url);
+    if (action === "importHashes") {
+      const file = await pick("Select trusted SHA-256 blocklist", [
+        "txt",
+        "sha256",
+      ]);
+      if (!file) return null;
+      const lines = (await boundedFile(file, 2 * 1048576))
+        .toString("utf8")
+        .split(/\r?\n/)
+        .filter((l) => l.trim() && !l.trim().startsWith("#"));
+      if (lines.some((l) => !/^[0-9a-f]{64}(?:\s|$)/i.test(l.trim())))
+        throw Error("Each line must start with a SHA-256 hash.");
+      settings().blockedHashes = [
+        ...new Set(lines.map((l) => l.trim().slice(0, 64).toLowerCase())),
+      ];
+      save();
+      return settings().blockedHashes.length;
+    }
+    if (action === "history") return settings().securityHistory || [];
+    if (action === "importURLs") {
+      const file = await pick(
+        "Choose a trusted blocklist with one full URL per line",
+        ["txt"],
+      );
+      if (!file) return null;
+      const lines = (await boundedFile(file, 2 * 1048576))
+        .toString("utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("#"));
+      const digests = lines.map((l) => {
+        if (!/^https?:\/\//i.test(l) || l.length > 8192)
+          throw Error(
+            "Each line must contain a complete HTTP or HTTPS address.",
+          );
+        return urlDigest(l);
+      });
+      settings().blockedURLs = [...new Set(digests)];
+      save();
+      return settings().blockedURLs.length;
+    }
+    if (action === "exportHistory") {
+      const choice = await dialog.showSaveDialog(window(), {
+        title: "Export security history",
+        defaultPath: "unsocial-security.json",
+      });
+      if (choice.canceled) return;
+      await fs.writeFile(
+        choice.filePath,
+        JSON.stringify(settings().securityHistory || [], null, 2),
+        { mode: 0o600 },
+      );
+      return;
+    }
+    if (action === "link") return inspectLink(p.url, settings().blockedURLs);
     if (action === "reputation") return reputation(p.url, settings().vtKey);
     if (action === "localScan") {
       const bin = await installed("nmap");
@@ -306,7 +386,7 @@ function createSecurity({ dialog, window, settings, save, secure, job }) {
       }
       return {
         name,
-        kind: ext === ".xml" ? "xml" : "json",
+        kind: ext === ".xml" ? "xml" : ext === ".log" ? "log" : "json",
         text: (await boundedFile(file, 8 * 1048576))
           .toString("utf8")
           .replace(/^\uFEFF/, ""),
@@ -321,7 +401,7 @@ function createSecurity({ dialog, window, settings, save, secure, job }) {
         stat.isFile() && stat.size <= maxImage && /\.(png|jpe?g)$/i.test(name)
           ? await hashFile(file)
           : null;
-      const safety = await inspectFile(file, name);
+      const safety = await scan(file, name);
       last =
         hash &&
         safety.av.state === "clear" &&
@@ -356,6 +436,38 @@ function createSecurity({ dialog, window, settings, save, secure, job }) {
     }
     throw Error("Unknown security action.");
   }
-  return { dispatch };
+  function record(kind, subject, result) {
+    const s = settings();
+    s.securityHistory = [
+      { time: Date.now(), kind, subject, result },
+      ...(s.securityHistory || []),
+    ].slice(0, 250);
+    save();
+  }
+  async function scan(file, name, signal, mime) {
+    const r = await inspectFile(file, name, signal, undefined, {
+      mime,
+      hashes: settings().blockedHashes,
+    });
+    record("File", name, r.verdict + " · SHA-256 " + r.sha256);
+    return r;
+  }
+  return {
+    dispatch: async (action, p) => {
+      const result = await dispatch(action, p);
+      if (action === "localScan")
+        record("Network", "This computer", "Completed");
+      if (action === "link" || action === "reputation")
+        record(
+          "Link",
+          inspectLink(p.url).host,
+          action === "link" ? result.verdict : result,
+        );
+      if (action === "report" && result)
+        record("Report", result.name, "Opened " + result.kind);
+      return result;
+    },
+    scan,
+  };
 }
 module.exports = { inspectLink, reputation, captureSummary, createSecurity };
