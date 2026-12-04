@@ -23,7 +23,7 @@ async function temp(t) {
       retryDelay: 100,
     }),
   );
-  return dir;
+  return fs.realpath(dir);
 }
 test("a security scan releases the network worker while holding the verified download", async (t) => {
   const { Transfers } = require("../desktop/transfers.cjs"),

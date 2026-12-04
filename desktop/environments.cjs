@@ -6,6 +6,7 @@ const fs = require("node:fs"),
   crypto = require("node:crypto"),
   tar = require("tar");
 const { pipeline } = require("node:stream/promises");
+const { Readable } = require("node:stream");
 const { execute, locate, start, stop } = require("./processes.cjs");
 const { catalog, programSteps } = require("./runtime-catalog.cjs");
 const { partsOf } = require("./project.cjs");
@@ -162,15 +163,17 @@ function createEnvironments(base, store, persist) {
     return e;
   }
   async function copyProject(e, root, signal) {
-    const archive = tar.c(
-      {
-        cwd: root,
-        portable: true,
-        follow: false,
-        noMtime: true,
-        filter: safeSource,
-      },
-      ["."],
+    const archive = Readable.fromWeb(
+      tar.c(
+        {
+          cwd: root,
+          portable: true,
+          follow: false,
+          noMtime: true,
+          filter: safeSource,
+        },
+        ["."],
+      ),
     );
     try {
       await command(["exec", "-i", e.id, "tar", "-xf", "-", "-C", "/work"], {
