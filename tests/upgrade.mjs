@@ -33,7 +33,7 @@ try {
     await page.locator("#theme").selectOption(theme);
     await page.locator("[data-nav=rooms]").click();
     await page
-      .getByRole("button", { name: "Create room", exact: true })
+      .locator('[data-open="create"]')
       .click();
     await page.getByLabel("Room name").fill("Upgrade room");
     await page.getByLabel("Your display name").fill("Host");
@@ -77,7 +77,7 @@ try {
       await existing.getByRole("button", { name: "Open room" }).click();
     else {
       await page
-        .getByRole("button", { name: "Join room", exact: true })
+        .locator('[data-open="join"]')
         .click();
       await page.getByLabel("Room invitation").fill(invite);
       await page.getByLabel("Your display name").fill("Returning member");
