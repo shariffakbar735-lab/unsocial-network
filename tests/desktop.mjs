@@ -98,14 +98,30 @@ try {
     };
   });
   await h.w.getByText("Terminals", { exact: true }).click();
+  await h.w.getByText("Terminal profile settings", { exact: true }).click();
+  await fs.mkdir(path.join(tmp, "editor-project", "work"));
+  await h.w.locator("#term-directory").fill("work");
+  await h.w.locator("#term-profile-name").fill("Project shell");
   await h.w
     .locator("#term-shell")
     .selectOption(process.platform === "win32" ? "cmd" : "sh");
+  await h.w.locator("#term-save-profile").click();
+  await h.w.locator("#term-directory").fill("");
+  await h.w.locator("#term-profiles").selectOption("");
+  await h.w.locator("#term-profiles").selectOption("Project shell");
+  assert.equal(await h.w.locator("#term-directory").inputValue(), "work");
+  await h.w
+    .locator("#term-vars")
+    .fill("UNSOCIAL_TERM_TEST=UNSOCIAL_TERMINAL_OK");
   await h.w.locator("#term-start").click();
   const terminal = h.w.locator("#term-sessions .terminal-session");
   await terminal
     .getByLabel("Terminal command")
-    .fill("echo UNSOCIAL_TERMINAL_OK");
+    .fill(
+      process.platform === "win32"
+        ? "echo %UNSOCIAL_TERM_TEST%"
+        : 'echo "$UNSOCIAL_TERM_TEST"',
+    );
   await terminal.getByRole("button", { name: "Send" }).click();
   await terminal
     .locator("pre")

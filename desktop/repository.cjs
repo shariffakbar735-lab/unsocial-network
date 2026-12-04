@@ -17,8 +17,8 @@ function branchName(s) {
   return s;
 }
 const apiURL = "https://api.github.com";
-async function github(route, token, options = {}) {
-  const res = await fetch(apiURL + route, {
+async function requestGitHub(route, token, options, fetcher) {
+  const res = await fetcher(apiURL + route, {
     method: options.body ? "POST" : "GET",
     headers: {
       Accept: "application/vnd.github+json",
@@ -36,7 +36,9 @@ async function github(route, token, options = {}) {
     );
   return res.json();
 }
-function createRepository(settings) {
+function createRepository(settings, fetcher = (...args) => fetch(...args)) {
+  const github = (route, token, options = {}) =>
+    requestGitHub(route, token, options, fetcher);
   let pending;
   async function device(client) {
     if (typeof client !== "string" || !/^[\w.-]{8,80}$/.test(client))
@@ -127,6 +129,74 @@ function createRepository(settings) {
         .slice(0, 30)
         .map((x) => "#" + x.number + " " + x.title)
         .join("\n") || "No open entries."
+    );
+  }
+  async function collaboration(source, op, p) {
+    const { owner, repo } = githubSource(source),
+      token = settings().githubToken,
+      base = "/repos/" + owner + "/" + repo;
+    if (op === "patch") {
+      if (
+        !Number.isSafeInteger(p.number) ||
+        p.number < 1 ||
+        !Number.isSafeInteger(p.page) ||
+        p.page < 1 ||
+        p.page > 375
+      )
+        throw Error("Choose a pull request number and page.");
+      const files = await github(
+        base + "/pulls/" + p.number + "/files?per_page=8&page=" + p.page,
+        token,
+      );
+      return (
+        files
+          .map(
+            (f) =>
+              f.filename +
+              " · " +
+              f.status +
+              "\n" +
+              (typeof f.patch === "string"
+                ? f.patch.length > 8000
+                  ? f.patch.slice(0, 8000) + "\n[excerpt ends]"
+                  : f.patch
+                : "[GitHub supplied no text diff]"),
+          )
+          .join("\n\n") || "No changed files on this page."
+      );
+    }
+    if (
+      !token ||
+      typeof p.title !== "string" ||
+      !p.title.trim() ||
+      p.title.length > 200 ||
+      typeof p.body !== "string" ||
+      p.body.length > 10000
+    )
+      throw Error(
+        "Connect GitHub and enter a title and description within the displayed limits.",
+      );
+    const body = { title: p.title.trim(), body: p.body };
+    if (op === "pull") {
+      body.head = branchName(p.head);
+      body.base = branchName(p.base);
+      if (body.head === body.base)
+        throw Error("Choose different source and destination branches.");
+    } else if (op !== "issue") throw Error("Unknown collaboration action.");
+    const created = await github(
+      base + (op === "pull" ? "/pulls" : "/issues"),
+      token,
+      { body },
+    );
+    return (
+      (op === "pull" ? "Pull request" : "Issue") +
+      " #" +
+      created.number +
+      " created in " +
+      owner +
+      "/" +
+      repo +
+      "."
     );
   }
   async function create(name, isPrivate) {
@@ -306,6 +376,7 @@ function createRepository(settings) {
     clone,
     local,
     repoInfo,
+    collaboration,
     create,
     device,
     poll,

@@ -289,6 +289,37 @@
     if (!confirm("Create the private GitHub repository " + name + "?")) return;
     $("git-source").value = await call("createRepo", { name, private: true });
   });
+  for (const [id, op] of [
+    ["pr-read", "patch"],
+    ["issue-create", "issue"],
+    ["pr-create", "pull"],
+  ])
+    bind(id, async () => {
+      const source = $("git-source").value.trim();
+      if (
+        op !== "patch" &&
+        !confirm(
+          "Publish this " +
+            (op === "issue" ? "issue" : "pull request") +
+            " to " +
+            source +
+            "?",
+        )
+      )
+        return;
+      $("git-output").textContent = await call("collaboration", {
+        source,
+        op,
+        number: Number($("pr-number").value),
+        page: Number($("pr-page").value),
+        title: $("git-title").value,
+        body: $("git-body").value,
+        head: $("pr-head").value.trim(),
+        base: $("pr-base").value.trim(),
+      });
+    });
+  bind("git-stage", () => stageSelectedContext($("git-output"), "Git output"));
+  $("git-stage").onmousedown = (e) => e.preventDefault();
   for (const op of [
     "status",
     "diff",

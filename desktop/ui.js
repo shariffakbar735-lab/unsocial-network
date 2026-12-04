@@ -20,6 +20,29 @@ function el(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
+function stageSelectedContext(element, label) {
+  const selection = window.getSelection();
+  if (
+    !selection?.rangeCount ||
+    selection.isCollapsed ||
+    !element.contains(selection.getRangeAt(0).commonAncestorContainer)
+  )
+    throw Error("Select the lines you want to share in the output.");
+  const excerpt = selection
+    .toString()
+    .replace(/\b(Bearer\s+)[^\s]+/gi, "$1[redacted]")
+    .replace(
+      /\b(?:gh[pousr]_[\w]+|github_pat_[\w]+|sk-[\w-]{12,})\b/g,
+      "[redacted]",
+    );
+  const prompt = $("ai-prompt"),
+    value = prompt.value + "\n\n" + label + "\n" + excerpt;
+  if (value.length > prompt.maxLength)
+    throw Error("Select fewer lines for the coding task.");
+  if ($("agent-panel").hidden) $("agent-toggle").click();
+  prompt.value = value.trimStart();
+  prompt.focus();
+}
 function button(label, fn) {
   const b = el("button", label, "light");
   b.type = "button";

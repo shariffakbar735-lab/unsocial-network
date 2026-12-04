@@ -64,7 +64,15 @@ function settingsFor(p = {}) {
       v.includes("\0")
     )
       throw Error("Invalid environment variable.");
-  return { ram, cpu, network: p.network === true, vars };
+  const port = p.port ? Number(p.port) : null;
+  if (
+    port !== null &&
+    (!Number.isInteger(port) || port < 1 || port > 65535 || p.network !== true)
+  )
+    throw Error(
+      "Enable container networking and choose a TCP port from 1 to 65535.",
+    );
+  return { ram, cpu, network: p.network === true, vars, port };
 }
 function createEnvironments(base, store, persist) {
   let binding;
@@ -81,7 +89,10 @@ function createEnvironments(base, store, persist) {
         "--format",
         "{{.Endpoints.docker.Host}}",
       ]));
-    if (!/^(?:unix:\/\/\/|npipe:\/\/\/)/i.test(endpoint))
+    if (
+      !/^unix:\/\/\/(?!\/)/.test(endpoint) &&
+      !/^npipe:\/\/\/\/\.\/pipe\/[\w.-]+$/i.test(endpoint)
+    )
       throw Error("Select a local Docker engine before sharing project files.");
     const args = ["--host", endpoint],
       osType = await execute(
@@ -189,7 +200,7 @@ function createEnvironments(base, store, persist) {
     const image = imageFor(p.tool, p.version),
       record = store.images[image];
     if (!record) throw Error("Install the selected image first.");
-    const { ram, cpu, network, vars } = settingsFor(p);
+    const { ram, cpu, network, vars, port } = settingsFor(p);
     const id = "unsocial-" + crypto.randomUUID().replaceAll("-", ""),
       e = {
         id,
@@ -200,6 +211,7 @@ function createEnvironments(base, store, persist) {
         ram,
         cpu,
         network,
+        port,
         created: Date.now(),
         state: "creating",
       };
@@ -248,6 +260,7 @@ function createEnvironments(base, store, persist) {
         "DOTNET_CLI_HOME=/tmp",
       ];
       for (const [k, v] of Object.entries(vars)) args.push("-e", k + "=" + v);
+      if (port) args.push("--publish", "127.0.0.1::" + port + "/tcp");
       await command(
         [
           ...args,
@@ -260,6 +273,8 @@ function createEnvironments(base, store, persist) {
         { signal },
       );
       await command(["start", id], { signal });
+      if (port)
+        e.localPort = await command(["port", id, port + "/tcp"], { signal });
       await copyProject(e, root, signal);
       e.state = "running";
       persist();
@@ -332,6 +347,8 @@ function createEnvironments(base, store, persist) {
           "No saved workspace snapshot. Create a fresh environment from the project.",
         );
       await command(["start", id]);
+      if (e.port)
+        e.localPort = await command(["port", id, e.port + "/tcp"], { signal });
       try {
         await command(["exec", "-i", id, "tar", "-xzf", "-", "-C", "/work"], {
           input: fs.createReadStream(snap(id)),
@@ -388,8 +405,9 @@ function createEnvironments(base, store, persist) {
       for (const e of Object.values(store.envs)) e.state = "unknown";
     }
   }
-  async function terminal(id, shell) {
-    await owned(id);
+  async function terminal(id, shell, root, directory, vars) {
+    if ((await owned(id)).root !== root)
+      throw Error("Select an environment for the open project.");
     if (!["sh", "bash", "zsh", "pwsh"].includes(shell))
       throw Error("Unknown container shell.");
     const d = await docker();
@@ -399,6 +417,12 @@ function createEnvironments(base, store, persist) {
         ...d.args,
         "exec",
         "-i",
+        "-w",
+        directory ? "/work/" + partsOf(directory).join("/") : "/work",
+        ...Object.entries(vars).flatMap(([key, value]) => [
+          "-e",
+          key + "=" + value,
+        ]),
         id,
         shell,
         ...(shell === "pwsh" ? ["-NoLogo", "-NoProfile", "-Command", "-"] : []),
@@ -409,6 +433,19 @@ function createEnvironments(base, store, persist) {
     await owned(id);
     const d = await docker();
     return { file: d.file, args: [...d.args, "exec", "-i", id, cmd, ...args] };
+  }
+  async function usage(id) {
+    await owned(id);
+    return command(
+      [
+        "stats",
+        "--no-stream",
+        "--format",
+        "CPU {{.CPUPerc}} · memory {{.MemUsage}} · network I/O {{.NetIO}} · processes {{.PIDs}}",
+        id,
+      ],
+      { timeout: 10000 },
+    );
   }
   return {
     pull,
@@ -422,6 +459,7 @@ function createEnvironments(base, store, persist) {
     owned,
     server,
     copyProject,
+    usage,
   };
 }
 module.exports = { createEnvironments, imageFor, settingsFor, safeSource };

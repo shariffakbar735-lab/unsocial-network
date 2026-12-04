@@ -41,7 +41,7 @@ function createEditor({
   fetcher = (...args) => fetch(...args),
 }) {
   const runner = createTasks(emitTask);
-  const git = createRepository(settings);
+  const git = createRepository(settings, fetcher);
   let current = null,
     restored = false,
     busy = false,
@@ -120,6 +120,7 @@ function createEditor({
     }
     if (action === "browseRepos") return git.browse(p.query, p.mine);
     if (action === "repoInfo") return git.repoInfo(p.source, p.kind);
+    if (action === "collaboration") return git.collaboration(p.source, p.op, p);
     if (action === "createRepo") return git.create(p.name, p.private);
     if (action === "recent") return settings().recentProjects || [];
     if (action === "cancel") {

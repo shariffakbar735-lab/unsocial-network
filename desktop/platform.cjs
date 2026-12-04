@@ -7,7 +7,7 @@ const fs = require("node:fs"),
 const { catalog, programSteps } = require("./runtime-catalog.cjs");
 const { locate, execute, start, stop } = require("./processes.cjs");
 const { createManagedGo } = require("./managed-go.cjs"),
-  { createEnvironments } = require("./environments.cjs"),
+  { createEnvironments, settingsFor } = require("./environments.cjs"),
   project = require("./project.cjs");
 function createPlatform({
   base,
@@ -207,14 +207,27 @@ function createPlatform({
     if (terminals.size >= 8)
       throw Error("Close a terminal before opening another.");
     let args, file, cwd;
+    const { vars } = settingsFor({ vars: p.vars });
+    const directory = p.directory || "";
+    if (directory) project.partsOf(directory);
     if (p.environment) {
-      ({ file, args } = await containers.terminal(p.environment, p.shell));
+      ({ file, args } = await containers.terminal(
+        p.environment,
+        p.shell,
+        selected(p.project).root,
+        directory,
+        vars,
+      ));
     } else {
       const item = await grant(
         p.project,
         "Open a local " + p.shell + " terminal for this project?",
       );
-      cwd = item.root;
+      cwd = directory
+        ? await project.location(item.root, directory)
+        : item.root;
+      if (!(await fsp.stat(cwd)).isDirectory())
+        throw Error("Select a project directory.");
       const profiles = {
         pwsh: ["-NoLogo", "-NoProfile", "-Command", "-"],
         powershell: ["-NoLogo", "-NoProfile", "-Command", "-"],
@@ -238,13 +251,21 @@ function createPlatform({
       if (!file) throw Error("The selected shell is unavailable.");
       args = profiles[p.shell];
     }
+    return startSession(p.shell, p.environment, file, args, {
+      cwd,
+      env: p.environment ? undefined : { ...process.env, ...vars },
+    });
+  }
+  function startSession(title, environment, file, args, options) {
+    if (terminals.size >= 8)
+      throw Error("Close a terminal before opening another.");
     const id = randomUUID(),
-      child = start(file, args, { cwd }),
+      child = start(file, args, options),
       t = {
         id,
         child,
-        title: p.shell,
-        environment: p.environment || "",
+        title,
+        environment: environment || "",
         output: "",
         status: "Running",
       };
@@ -265,6 +286,55 @@ function createPlatform({
     });
     changed();
     return id;
+  }
+  async function debugPython(p, signal) {
+    const item = selected(p.project);
+    if (path.extname(p.file).toLowerCase() !== ".py")
+      throw Error("Select a saved Python file.");
+    const source = await project.location(item.root, p.file);
+    if (!(await fsp.stat(source)).isFile())
+      throw Error("Choose a Python source file.");
+    let file, args;
+    if (p.environment) {
+      const e = await containers.owned(p.environment);
+      if (e.root !== item.root || e.tool !== "python")
+        throw Error("Choose this project's Python environment.");
+      await containers.copyProject(e, item.root, signal);
+      ({ file, args } = await containers.server(e.id, "python3", [
+        "-u",
+        "-m",
+        "pdb",
+        "/work/" + p.file,
+      ]));
+    } else {
+      await grant(
+        p.project,
+        "Start Python's debugger on this saved file?\n" + p.file,
+      );
+      for (const name of ["python3", "python"]) {
+        const candidate = await locate(name);
+        if (!candidate) continue;
+        const version = await execute(candidate, ["--version"], {
+          timeout: 4000,
+          signal,
+        }).catch(() => "");
+        if (/^Python 3\./.test(version)) {
+          file = candidate;
+          break;
+        }
+      }
+      if (!file) throw Error("Install Python 3 or select a Python container.");
+      args = ["-u", "-m", "pdb", source];
+    }
+    signal.throwIfAborted();
+    selected(p.project);
+    return startSession(
+      "Python debugger · " + p.file,
+      p.environment,
+      file,
+      args,
+      { cwd: item.root },
+    );
   }
   async function resources() {
     const cpus = os.cpus(),
@@ -382,6 +452,7 @@ function createPlatform({
     if (action === "state") return snapshot();
     if (action === "refresh") return refresh();
     if (action === "resources") return resources();
+    if (action === "envUsage") return containers.usage(p.id);
     if (action === "cancel") {
       controller?.abort();
       return;
@@ -436,6 +507,8 @@ function createPlatform({
           : native(p, signal),
       );
     if (action === "terminal") return openTerminal(p);
+    if (action === "debugPython")
+      return job("Start Python debugger", (signal) => debugPython(p, signal));
     if (action === "input" || action === "closeTerminal") {
       const t = terminals.get(p.id);
       if (!t) throw Error("Terminal is unavailable.");

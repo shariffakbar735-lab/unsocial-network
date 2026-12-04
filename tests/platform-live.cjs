@@ -11,6 +11,42 @@ async function verify() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "unsocial-live-")),
     signal = AbortSignal.timeout(900000);
   try {
+    if (process.argv.includes("--debugger")) {
+      const projectRoot = await fs.realpath(root),
+        file = "debug-target.py";
+      await fs.writeFile(path.join(root, file), "answer = 42\nprint(answer)\n");
+      const app = require("../desktop/platform.cjs").createPlatform({
+        base: path.join(root, "profile"),
+        current: () => ({ root: projectRoot, id: "debug" }),
+        authorize: async () => true,
+      });
+      try {
+        const id = await app.dispatch("debugPython", {
+          project: "debug",
+          file,
+        });
+        const output = () =>
+          app.snapshot().terminals.find((t) => t.id === id)?.output || "";
+        async function waitFor(re) {
+          for (let n = 0; n < 100; n++) {
+            if (re.test(output())) return;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          throw Error("Missing Python debugger response: " + output());
+        }
+        await waitFor(/\(Pdb\)/);
+        await app.dispatch("input", { id, text: "next" });
+        await waitFor(/-> print\(answer\)/);
+        await app.dispatch("input", { id, text: "p answer" });
+        await waitFor(/\(Pdb\) 42/);
+        await app.dispatch("input", { id, text: "quit" });
+        console.log(
+          "PASS Python breakpoint session, stepping and local variable inspection",
+        );
+      } finally {
+        app.shutdown();
+      }
+    }
     if (process.argv.includes("--language-server")) {
       const uri = require("node:url").pathToFileURL(root).href;
       const bin = await require("../desktop/processes.cjs").locate("clangd");
@@ -113,6 +149,7 @@ async function verify() {
         assert.equal(inspect.Config.User, "65534:65534");
         assert.ok(inspect.HostConfig.ReadonlyRootfs);
         assert.ok(!inspect.Mounts.some((m) => m.Type === "bind"));
+        assert.match(await envs.usage(e.id), /CPU .*memory .*processes/i);
         await fs.appendFile(
           path.join(repo, "check.py"),
           'print("saved after environment creation")\n',
@@ -134,6 +171,48 @@ async function verify() {
         );
       } finally {
         await envs.control(e.id, "destroy", signal);
+      }
+      const web = await envs.create(
+        {
+          tool: "python",
+          version: "3.13-slim",
+          ram: 128,
+          network: true,
+          port: 8000,
+        },
+        repo,
+        signal,
+      );
+      try {
+        assert.match(web.localPort, /^127\.0\.0\.1:\d+$/);
+        await envs.command([
+          "exec",
+          "-d",
+          web.id,
+          "python",
+          "-m",
+          "http.server",
+          "8000",
+        ]);
+        let value;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          try {
+            const res = await fetch("http://" + web.localPort + "/README", {
+              signal: AbortSignal.timeout(1500),
+            });
+            if (res.ok) {
+              value = await res.text();
+              break;
+            }
+          } catch {}
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        assert.match(value || "", /hello/i);
+        console.log(
+          "PASS development server reachable on the loopback forwarded port",
+        );
+      } finally {
+        await envs.control(web.id, "destroy", signal);
       }
       await envs.removeImage("python", "3.13-slim");
       console.log(

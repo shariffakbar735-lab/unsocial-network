@@ -25,6 +25,54 @@ async function temp(t) {
   );
   return fs.realpath(dir);
 }
+test("GitHub collaboration confines credentials, paginates patches and validates branch selection before writes", async () => {
+  const calls = [],
+    git = require("../desktop/repository.cjs").createRepository(
+      () => ({ githubToken: "fixture" }),
+      async (url, options) => {
+        const u = new URL(url);
+        assert.equal(u.origin, "https://api.github.com");
+        assert.equal(options.redirect, "error");
+        assert.equal(options.headers.Authorization, "Bearer fixture");
+        calls.push([
+          u.pathname + u.search,
+          options.method,
+          options.body && JSON.parse(options.body),
+        ]);
+        return Response.json(
+          options.method === "POST"
+            ? { number: 12 }
+            : [{ filename: "readme.md", status: "modified", patch: "+hello" }],
+        );
+      },
+    );
+  const repo = "example/project",
+    draft = {
+      title: "Review",
+      body: "Description",
+      head: "feature",
+      base: "main",
+    };
+  assert.match(
+    await git.collaboration(repo, "patch", { number: 1, page: 2 }),
+    /\+hello/,
+  );
+  await assert.rejects(
+    git.collaboration(repo, "pull", { ...draft, base: "feature" }),
+    /different/,
+  );
+  assert.match(await git.collaboration(repo, "issue", draft), /#12/);
+  assert.match(await git.collaboration(repo, "pull", draft), /#12/);
+  assert.deepEqual(
+    calls.map((c) => c.slice(0, 2)),
+    [
+      ["/repos/example/project/pulls/1/files?per_page=8&page=2", "GET"],
+      ["/repos/example/project/issues", "POST"],
+      ["/repos/example/project/pulls", "POST"],
+    ],
+  );
+  assert.deepEqual(calls[2][2], draft);
+});
 test("a security scan releases the network worker while holding the verified download", async (t) => {
   const { Transfers } = require("../desktop/transfers.cjs"),
     dir = await temp(t);
@@ -133,6 +181,12 @@ test("catalog scope, container limits, source exclusions and local-only credenti
   assert.throws(() => imageFor("python", "unlisted"));
   assert.throws(() => settingsFor({ ram: 0 }));
   assert.equal(settingsFor({}).network, false);
+  assert.throws(() => settingsFor({ port: 3000 }), /networking/);
+  assert.throws(
+    () => settingsFor({ port: "4000:80", network: true }),
+    /TCP port/,
+  );
+  assert.equal(settingsFor({ port: "3000", network: true }).port, 3000);
   assert.equal(safeSource(".git/config", { type: "File" }), false);
   assert.equal(safeSource("key.pem", { type: "File" }), false);
   assert.equal(safeSource("src/file", { type: "SymbolicLink" }), false);

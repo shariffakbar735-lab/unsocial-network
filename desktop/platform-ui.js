@@ -247,27 +247,7 @@
         };
         form.append(input, submit);
         const stage = button("Add selected output to coding task", () => {
-          const sel = window.getSelection();
-          if (
-            !sel?.rangeCount ||
-            sel.isCollapsed ||
-            !pre.contains(sel.getRangeAt(0).commonAncestorContainer)
-          )
-            throw Error("Select the lines you want to share in this terminal.");
-          const excerpt = sel
-            .toString()
-            .replace(/\b(Bearer\s+)[^\s]+/gi, "$1[redacted]")
-            .replace(
-              /\b(?:gh[pousr]_[\w]+|github_pat_[\w]+|sk-[\w-]{12,})\b/g,
-              "[redacted]",
-            );
-          const prompt = $("ai-prompt"),
-            value = prompt.value + "\n\nTerminal output:\n" + excerpt;
-          if (value.length > prompt.maxLength)
-            throw Error("Select fewer lines for the coding task.");
-          if ($("agent-panel").hidden) $("agent-toggle").click();
-          prompt.value = value.trimStart();
-          prompt.focus();
+          stageSelectedContext(pre, "Terminal output");
         });
         stage.onmousedown = (e) => e.preventDefault();
         card.append(
@@ -382,6 +362,8 @@
       !$("dev-runtime").value ||
       work.state === "Running" ||
       (!container && doc.project.sandbox);
+    $("debug-python").hidden = extension !== "py";
+    $("debug-python").disabled = $("dev-run").disabled;
     const envKey = JSON.stringify(data.envs);
     if (envKey !== envSignature) {
       envSignature = envKey;
@@ -392,6 +374,17 @@
             el("strong", e.name + " · " + e.tool),
             el("span", e.state + " · " + e.ram + " MiB", "meta"),
           );
+          if (e.state === "running") {
+            if (e.localPort)
+              box.append(el("span", "Port " + e.port + " → " + e.localPort));
+            const usage = el("span", undefined, "meta");
+            box.append(
+              button("Resource usage", async () => {
+                usage.textContent = await op("envUsage", { id: e.id });
+              }),
+              usage,
+            );
+          }
           for (const a of e.state === "running"
             ? ["snapshot", "stop", "destroy"]
             : ["start", "destroy"])
@@ -475,6 +468,17 @@
   $("cancel-install").onclick = $("dev-stop").onclick = () =>
     run(() => op("cancel"));
   $("dev-target").onchange = draw;
+  $("debug-python").onclick = () =>
+    run(async () => {
+      await job("debugPython", {
+        project: doc.project?.id,
+        file: doc.path,
+        environment: $("dev-target").value,
+      });
+      $("term-shell").closest("details").open = true;
+      $("debug-python-help").hidden = false;
+      $("term-sessions").scrollIntoView({ block: "nearest" });
+    });
   $("dev-run").onclick = () =>
     run(() => {
       const [tool, version] = $("dev-runtime").value.split(":");
@@ -486,16 +490,19 @@
         environment: $("dev-target").value,
       });
     });
+  function variables(id) {
+    const vars = Object.create(null);
+    for (const line of $(id).value.split(/\r?\n/).filter(Boolean)) {
+      const at = line.indexOf("=");
+      if (at < 1) throw Error("Use KEY=value.");
+      vars[line.slice(0, at)] = line.slice(at + 1);
+    }
+    return vars;
+  }
   $("env-create").onclick = () =>
     run(async () => {
       const img = data.images.find((i) => i.image === $("env-image").value);
       if (!img) return;
-      const vars = Object.create(null);
-      for (const line of $("env-vars").value.split(/\r?\n/).filter(Boolean)) {
-        const at = line.indexOf("=");
-        if (at < 1) throw Error("Use KEY=value.");
-        vars[line.slice(0, at)] = line.slice(at + 1);
-      }
       await job("createEnv", {
         project: doc.project?.id,
         tool: img.id,
@@ -503,7 +510,8 @@
         ram: Number($("env-ram").value),
         cpu: Number($("env-cpu").value),
         network: $("env-network").checked,
-        vars,
+        port: $("env-port").value,
+        vars: variables("env-vars"),
       });
     });
   $("term-start").onclick = () =>
@@ -512,9 +520,54 @@
         project: doc.project?.id,
         environment: $("dev-target").value,
         shell: $("term-shell").value,
+        directory: $("term-directory").value.trim(),
+        vars: variables("term-vars"),
       });
       await update();
     });
+  let profiles = [];
+  try {
+    profiles = JSON.parse(localStorage.getItem("terminal-profiles") || "[]");
+    if (!Array.isArray(profiles)) profiles = [];
+  } catch {}
+  function profileList() {
+    options($("term-profiles"), [
+      ["", "Choose a profile"],
+      ...profiles.map((p) => [p.name, p.name]),
+    ]);
+  }
+  function saveProfiles() {
+    localStorage.setItem("terminal-profiles", JSON.stringify(profiles));
+    profileList();
+  }
+  profileList();
+  $("term-save-profile").onclick = () =>
+    run(() => {
+      const name = $("term-profile-name").value.trim();
+      if (!name) throw Error("Enter a profile name.");
+      profiles = profiles.filter((p) => p.name !== name);
+      if (profiles.length >= 30) throw Error("Remove an unused profile first.");
+      profiles.push({
+        name,
+        shell: $("term-shell").value,
+        directory: $("term-directory").value.trim(),
+      });
+      saveProfiles();
+      $("term-profiles").value = name;
+    });
+  $("term-profiles").onchange = () => {
+    const p = profiles.find((p) => p.name === $("term-profiles").value);
+    if (p) {
+      $("term-shell").value = p.shell;
+      $("term-directory").value = p.directory;
+      $("term-profile-name").value = p.name;
+      $("term-vars").value = "";
+    }
+  };
+  $("term-remove-profile").onclick = () => {
+    profiles = profiles.filter((p) => p.name !== $("term-profiles").value);
+    saveProfiles();
+  };
   for (const key of ["term-size", "term-theme", "term-font"]) {
     $(key).value = localStorage.getItem(key) || $(key).value;
     $(key).onchange = () => {

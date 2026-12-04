@@ -313,6 +313,31 @@
               </button>
             </div>
             <details>
+              <summary>Issues and pull requests</summary>
+              <div class="tool-body">
+                <label for="pr-number">Pull request number</label
+                ><input id="pr-number" type="number" min="1" />
+                <label for="pr-page"
+                  >Changed files page (8 files per page)</label
+                ><input id="pr-page" type="number" value="1" min="1" />
+                <button class="light" id="pr-read">Read file changes</button>
+                <label for="git-title">Title</label
+                ><input id="git-title" maxlength="200" />
+                <label for="git-body">Description</label
+                ><textarea id="git-body" maxlength="10000" rows="3"></textarea>
+                <button class="light" id="issue-create">
+                  Create issue on GitHub
+                </button>
+                <label for="pr-head">Source branch on GitHub</label
+                ><input id="pr-head" />
+                <label for="pr-base">Destination branch</label
+                ><input id="pr-base" value="main" />
+                <button class="light" id="pr-create">
+                  Create pull request on GitHub
+                </button>
+              </div>
+            </details>
+            <details>
               <summary>GitHub device authorization</summary>
               <div class="tool-body">
                 <label for="git-client"
@@ -338,6 +363,9 @@
               Commit selected files
             </button>
             <pre id="git-output" class="tool-output" role="status"></pre>
+            <button class="light" id="git-stage">
+              Add selected Git output to coding task
+            </button>
           </div>
         </details>
         <details class="panel tool-body">
@@ -435,6 +463,9 @@ console.log(count);</textarea>
             ><select id="dev-target"></select>
             <label for="dev-runtime">Runtime</label
             ><select id="dev-runtime"></select>
+            <button id="debug-python" class="light" hidden>
+              Debug saved Python file
+            </button>
             <div class="actions tool-actions">
               <button class="solid" id="dev-run">Run saved file</button
               ><button class="light" id="dev-stop" hidden>
@@ -480,6 +511,16 @@ console.log(count);</textarea>
                   ><input type="checkbox" id="env-network" /> Allow outbound
                   network access</label
                 >
+                <label for="env-port"
+                  >Forward a container TCP port to this computer
+                  (optional)</label
+                ><input
+                  id="env-port"
+                  type="number"
+                  min="1"
+                  max="65535"
+                  placeholder="e.g. 3000"
+                />
                 <label for="env-vars"
                   >Environment variables (KEY=value, one per line)</label
                 ><textarea id="env-vars" rows="2"></textarea>
@@ -493,6 +534,10 @@ console.log(count);</textarea>
         </section>
         <details class="panel tool-body">
           <summary>Terminals</summary>
+          <p id="debug-python-help" hidden>
+            Python debugger commands include next, step, break LINE, p VARIABLE,
+            continue and quit.
+          </p>
           <div class="tool-body">
             <label for="term-shell">Shell profile</label
             ><select id="term-shell">
@@ -503,6 +548,25 @@ console.log(count);</textarea>
               <option>powershell</option>
               <option>cmd</option>
             </select>
+            <details>
+              <summary>Terminal profile settings</summary>
+              <label for="term-directory"
+                >Starting folder inside the project</label
+              ><input id="term-directory" placeholder="Project root" />
+              <label for="term-vars"
+                >Session variables, one KEY=value per line</label
+              ><textarea rows="2" id="term-vars" autocomplete="off"></textarea>
+              <label for="term-profile-name">Profile name</label
+              ><input id="term-profile-name" maxlength="50" />
+              <button id="term-save-profile" class="light">
+                Save shell and folder
+              </button>
+              <label for="term-profiles">Saved profiles</label
+              ><select id="term-profiles"></select
+              ><button id="term-remove-profile" class="light">
+                Remove profile
+              </button>
+            </details>
             <div class="actions tool-actions">
               <button class="light" id="term-start">
                 Open terminal in selected environment</button
