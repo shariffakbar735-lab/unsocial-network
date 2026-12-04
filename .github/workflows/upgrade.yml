@@ -1,0 +1,70 @@
+name: Verify in-place desktop upgrades
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful desktop installer workflow run on main
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify provenance and download installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:BUILD_RUN -notmatch '^\d+$') { throw 'Invalid run ID' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN" | ConvertFrom-Json
+          if ($run.path -ne '.github/workflows/desktop.yml' -or $run.head_branch -ne 'main' -or $run.event -ne 'push' -or $run.conclusion -ne 'success' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Select a successful main installer build in this repository' }
+          $suffix = switch ($env:RUNNER_OS) { 'Windows' {'Windows-x64-Setup.exe'} 'Linux' {'Linux-x64.deb'} 'macOS' {'macOS.pkg'} }
+          $prior = "Unsocial-Network-0.1.5-$suffix"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v0.1.5" | ConvertFrom-Json
+          $asset = $release.assets | Where-Object name -eq $prior
+          gh release download v0.1.5 --repo $env:GITHUB_REPOSITORY --pattern $prior --dir previous
+          if ($LASTEXITCODE -ne 0 -or ('sha256:'+(Get-FileHash "previous/$prior").Hash.ToLower()) -ne $asset.digest) { throw 'Previous installer integrity check failed' }
+          gh run download $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --name "desktop-${{ matrix.runner }}" --dir candidate
+          if ($LASTEXITCODE) { throw 'Installer download failed' }
+          "SUFFIX=$suffix" >> $env:GITHUB_ENV
+      - name: Install prior release, create data, upgrade and recover data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $profile = Join-Path $env:RUNNER_TEMP 'unsocial-upgrade-profile'
+          foreach ($phase in @('before','after')) {
+            if ($phase -eq 'before') { $dir='previous'; $expected='0.1.5' } else { $dir='candidate'; $expected=$version }
+            $installer = (Get-Item "$dir/Unsocial-Network-$expected-$env:SUFFIX").FullName
+            if ($IsWindows) {
+              $p=Start-Process -FilePath $installer -WindowStyle Hidden -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+              if ($p.ExitCode) { throw "Installer exited $($p.ExitCode)" }
+              $exe=Join-Path $env:LOCALAPPDATA 'Programs/Unsocial Network/Unsocial Network.exe'
+            } elseif ($IsMacOS) {
+              sudo installer -pkg $installer -target /
+              if ($LASTEXITCODE) { throw 'macOS install failed' }
+              $exe='/Applications/Unsocial Network.app/Contents/MacOS/UnsocialNetwork'
+            } else {
+              sudo apt-get install -y $installer
+              if ($LASTEXITCODE) { throw 'Debian install failed' }
+              $exe='/opt/unsocial-network/unsocial-network'
+            }
+            if ($IsLinux) { xvfb-run -a node tests/upgrade.mjs $phase $profile $exe $expected } else { node tests/upgrade.mjs $phase $profile $exe $expected }
+            if ($LASTEXITCODE) { throw "Upgrade check failed during $phase" }
+          }
