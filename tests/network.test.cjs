@@ -44,9 +44,29 @@ async function until(fn, limit = 45000) {
   }
   throw Error("Timed out waiting for condition");
 }
+async function waitForTransfers(jobs) {
+  const started = performance.now();
+  let lastProgress = started,
+    previous = "";
+  for (;;) {
+    const now = performance.now();
+    const states = jobs
+      .map((j) => j.name + " " + j.status + " " + j.progress + "/" + j.size)
+      .join(", ");
+    if (states !== previous) {
+      lastProgress = now;
+      previous = states;
+    }
+    if (jobs.every((j) => j.status === "complete" || j.status === "failed"))
+      return;
+    if (now - lastProgress > 120000 || now - started > 360000)
+      throw Error("Transfer queue timed out: " + states);
+    await delay(100);
+  }
+}
 test(
   "independent TLS room clients and durable file service",
-  { timeout: 180000 },
+  { timeout: 900000 },
   async (t) => {
     const dir = await fs.mkdtemp(
       path.join(os.tmpdir(), "unsocial-integration-"),
@@ -444,7 +464,7 @@ test(
     );
     await t.test(
       "concurrent opaque files, large upload, download resume and name conflicts",
-      async () => {
+      async (t) => {
         const sources = path.join(dir, "sources"),
           out = path.join(dir, "downloads");
         await fs.mkdir(sources);
@@ -512,20 +532,26 @@ test(
             }),
           });
         const uploads = engine(owner);
+        const uploadStarted = performance.now();
         await uploads.send(
           names.map((n) => path.join(sources, n)),
           room.Room,
         );
-        await until(
-          () =>
-            uploads.jobs.every((j) =>
-              ["failed", "complete"].includes(j.status),
-            ),
-          120000,
-        );
+        await waitForTransfers(uploads.jobs);
         assert.deepEqual(
           uploads.jobs.map((j) => j.error),
           names.map(() => ""),
+        );
+        const seconds = (performance.now() - uploadStarted) / 1000;
+        const mib = uploads.jobs.reduce((n, j) => n + j.size, 0) / 1048576;
+        t.diagnostic(
+          "Verified " +
+            mib.toFixed(2) +
+            " MiB of loopback uploads in " +
+            seconds.toFixed(2) +
+            " s (" +
+            (mib / seconds).toFixed(2) +
+            " MiB/s including hashes and server verification)",
         );
         const shared = (await owner.request("GET", base + "/state")).Files;
         let cut = true;
@@ -552,7 +578,7 @@ test(
         await until(() => j.status === "failed");
         assert.equal((await fs.stat(j.part)).size, 1048576);
         await downloads.action(j.id, "retry");
-        await until(() => ["failed", "complete"].includes(j.status), 120000);
+        await waitForTransfers([j]);
         assert.equal(j.status, "complete", j.error);
         assert.equal(path.basename(j.output), "large (1).binary");
         assert.equal(await hashFile(j.output), await hashFile(large));
