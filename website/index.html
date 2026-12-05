@@ -21,14 +21,14 @@
       <div class="intro">
         <p class="edition"><span class="cursor" aria-hidden="true"></span> Desktop release candidate <span>/</span> v{{version}}</p>
         <h1 id="title">A room for<br>your files<span>.</span></h1>
-        <p class="lead">Open a private room on your desktop. Invite someone to chat and share files of any type.</p>
+        <p class="lead">Chat and share files in private rooms. Open projects, run code, and use local coding models from the Developer workspace.</p>
         <a class="button" href="#downloads">Choose a download <span class="arrow" aria-hidden="true">↓</span></a>
       </div>
       <figure class="terminal"><img src="assets/terminal.webp" width="1448" height="1086" alt="An ivory computer terminal displaying the app’s green wireframe globe on a blue background." fetchpriority="high"></figure>
     </section>
     <section id="downloads" class="download-section">
       <div class="wrap download-layout">
-        <div class="section-copy"><h2>Get the app<span>.</span></h2><p>Choose your operating system to download Unsocial Network.</p></div>
+        <div class="section-copy"><h2>Get the app<span>.</span></h2><p>Download Unsocial Network {{version}} for your operating system.</p></div>
         <div class="chooser">
           <div class="system-tabs" role="tablist" aria-label="Operating system" hidden>
             <button id="tab-windows" role="tab" aria-controls="windows">Windows</button>
@@ -45,11 +45,12 @@
         <h2 id="guide-heading">Your first room<span>.</span></h2>
         <ol class="steps">
           <li><h3>Open the desktop app</h3><p>Install Unsocial Network on each computer. Connect both to the same Wi-Fi or a network that can reach the room host.</p></li>
-          <li><h3>Share an invitation</h3><p>Choose <strong>Create room</strong> and send its invitation privately. Your guest pastes it into <strong>Join room</strong>.</p></li>
+          <li><h3>Share an invitation</h3><p>In <strong>Communication</strong>, choose <strong>Create room</strong> and send its invitation privately. Your guest pastes it into <strong>Join room</strong>.</p></li>
           <li><h3>Drop in a file</h3><p>Drag a file into the room. Guests choose what to download, and Transfers shows progress and verification. Keep the host app running.</p></li>
         </ol>
+        <details><summary>How do I download a local coding model?</summary><p>Install and start <a href="https://ollama.com/download">Ollama</a>. In <strong>Developer → AI mode</strong>, select <strong>Ollama · local</strong>. Expand <strong>Hardware and local models</strong> and choose <strong>Refresh</strong>. Select a model that fits your available memory, then choose <strong>Download model</strong>.</p></details>
       </div>
-      <figure class="preview"><img src="assets/room-directory.png" width="782" height="553" loading="lazy" alt="The desktop room directory with Create room and Join room controls."><figcaption>Room directory <span>Windows desktop</span></figcaption></figure>
+      <figure class="preview"><img src="assets/room-directory.png" width="1160" height="760" loading="lazy" alt="The Communication workspace with Create room and Join room in Unsocial Network."><figcaption>Room directory <span>Windows desktop</span></figcaption></figure>
     </section>
   </main>
   <footer class="wrap"><span>Unsocial Network</span><a href="{{notes}}">Release notes <span aria-hidden="true">↗</span></a></footer>

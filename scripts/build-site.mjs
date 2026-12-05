@@ -56,7 +56,7 @@ const systems = [
   {
     id: "macos", title: "macOS",
     instruction: "Open the downloaded package and follow Installer. It selects the right version for your Mac and puts Unsocial Network in Applications." +
-      (["0.1.2", "0.1.3", "0.1.5"].includes(version) ? " This installer is unsigned and macOS may block installation." : ""),
+      (["0.1.2", "0.1.3", "0.1.5", "0.1.7"].includes(version) ? " This installer is unsigned and macOS may block installation." : ""),
     builds: [{ suffix: "macOS.pkg", label: "Download for Mac", detail: "Apple Silicon and Intel · PKG installer" }],
   },
   {

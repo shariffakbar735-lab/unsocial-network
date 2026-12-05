@@ -1,0 +1,95 @@
+name: Publish verified desktop preview
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful desktop installer build on main
+        required: true
+        type: string
+      manifest_sha256:
+        description: SHA-256 of the reviewed checksum list for the four public downloads, sorted by filename
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: write
+concurrency: publish-desktop-preview
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ inputs.build_run }}
+      EXPECTED: ${{ inputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Identify the tested source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.event=="push" and .head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/desktop.yml" and .conclusion=="success"' "$RUNNER_TEMP/run.json"
+          commit=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+          version=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" | jq -r .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$version" == "$(jq -r .version package.json)" ]]
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: Verify installers and stage the release
+        working-directory: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          files=()
+          for suffix in Linux-x64.deb Linux-x64.tar.gz Windows-x64-Setup.exe macOS.pkg; do
+            file="Unsocial-Network-$VERSION-$suffix"
+            test -s "$file"
+            sha256sum "$file" > "$file.sha256"
+            files+=("$file" "$file.sha256")
+          done
+          cat Unsocial-*.sha256 > SHA256SUMS.txt
+          echo "$EXPECTED  SHA256SUMS.txt" | sha256sum --check
+          files+=(SHA256SUMS.txt)
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v version="$VERSION" '/^## / { if (found) exit; found=($2==version); next } found {print}' ../CHANGELOG.md > "$notes"
+          cat >> "$notes" <<EOF
+
+          Download the Windows Setup, macOS package, Linux DEB or portable Linux archive below. Windows Setup is unsigned and the Mac package is unnotarized. Your operating system may show a trust warning.
+
+          Local coding models require [Ollama](https://ollama.com/download) running on your computer. Open Developer → AI mode, select Ollama, refresh the hardware check, then choose a model to download.
+
+          [Installer verification](https://github.com/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN)
+          EOF
+          tag="v$VERSION"
+          if gh release view "$tag" --json targetCommitish >/dev/null 2>&1; then
+            gh release view "$tag" --json targetCommitish,isPrerelease | jq -e --arg sha "$COMMIT" '.targetCommitish==$sha and .isPrerelease'
+          else
+            gh release create "$tag" --draft --prerelease --latest=false --target "$COMMIT" --title "Unsocial Network $VERSION — desktop release candidate" --notes-file "$notes"
+          fi
+          gh release view "$tag" --json isDraft,assets > "$RUNNER_TEMP/staged.json"
+          for file in "${files[@]}"; do
+            if ! jq -e --arg name "$file" '.assets[]|select(.name==$name)' "$RUNNER_TEMP/staged.json" >/dev/null; then
+              jq -e .isDraft "$RUNNER_TEMP/staged.json"
+              gh release upload "$tag" "$file"
+            fi
+          done
+          gh release view "$tag" --json assets > "$RUNNER_TEMP/uploaded.json"
+          for file in "${files[@]}"; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg digest "$digest" '.assets[]|select(.name==$name and .digest==$digest and .state=="uploaded")|.name' "$RUNNER_TEMP/uploaded.json"
+          done
+          if jq -e .isDraft "$RUNNER_TEMP/staged.json" >/dev/null; then
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          fi
+      - name: Publish the updated download page
+        run: gh workflow run pages.yml --ref main
